@@ -182,9 +182,9 @@ body:not(.touch).inRoom #panel:has(.atlas,.onlineModes){
 #panel .onlineModes small{color:#ffdfa0}
 .inRoom #panel h1{line-height:1.15}
 #multiTitle button{letter-spacing:-.02em}
-#panel .raidChoices{grid-template-columns:repeat(4,minmax(0,1fr));gap:.56em}
-.raidChoices button:last-child{background:#432b51;border-color:#efb65e}
-.raidChoices button:last-child canvas{background:radial-gradient(ellipse,#845546,#412839)}
+#panel .raidChoices{grid-template-columns:repeat(5,minmax(0,1fr));gap:.56em}
+.raidChoices button:nth-child(4){background:#432b51;border-color:#efb65e}
+.raidChoices button:nth-child(4) canvas{background:radial-gradient(ellipse,#845546,#412839)}
 .keeperGate p{line-height:1.35}
 #panel .keeperGate .corridorOpen{display:block;width:min(25em,47vh,95%);padding:.35em;margin:.6em auto;border-color:#ffd473}
 .corridorOpen canvas{margin-bottom:.36em}
@@ -201,9 +201,14 @@ body:not(.touch).inRoom #panel:has(.atlas,.onlineModes){
 .keeperFight #drink:disabled{opacity:.78}
 .vial{position:relative;display:inline-block;width:12px;height:12px;vertical-align:middle;background:#48e59f;border:2px solid #c3fff3;box-shadow:inset -3px -2px #178878,0 2px #0b2828;border-radius:3px}
 .vial:before{content:"";position:absolute;top:-7px;left:1px;width:6px;height:3px;border-top:3px solid #ffb660;background:#d7fff4}
+.raidChoices button:last-child{background:#1f4147;border-color:#74e8cd}
+.raidChoices button:last-child canvas{background:radial-gradient(ellipse,#568385,#203b48)}
+#skipKeeper{position:absolute;right:1.7%;top:3%;z-index:3;border:2px solid #ffce79;background:#241729ed;color:#ffeaba;padding:.58em .8em;font-size:clamp(12px,1.4vw,17px);box-shadow:0 3px #4d283b}
+#skipKeeper[hidden]{display:none}
+.touch #skipKeeper{font-size:11px;min-height:32px}
 </style>
 <output id=netToast hidden></output><main><header><button id=networkMenu onclick="openTitle()">멀티플레이</button><button id=roomInfo onclick="memberInfo()">방 정보</button><strong>장터 대소동</strong><span id=stats></span><button id=replay title="오프닝 다시 보기">▶ 오프닝</button><button id=music title="전투 음악 전환 (N)">♫ 음악 켜짐</button><button id=mute title="음소거 전환 (M)">소리 켜짐</button><input id=volume type=range min=0 max=100 value=55 aria-label="전체 음량"><button id=rest>Ⅱ 정지</button></header>
-<section><canvas id=field width=1920 height=1080></canvas><aside id=panel></aside><div id=multiTitle><button id=makeRoom onclick="createRoom()">방 만들기</button><button id=joinRoom onclick="joinPrompt()">멀티플레이어로 참여하기</button></div><form id=first><input id=firstName maxlength=12 placeholder="닉네임 입력" required> <button class=go>싱글플레이</button></form><button id=skip class=go>싱글플레이　↵</button></section>
+<section><canvas id=field width=1920 height=1080></canvas><button id="skipKeeper" type="button" hidden>대사 건너뛰기 ↵</button><aside id=panel></aside><div id=multiTitle><button id=makeRoom onclick="createRoom()">방 만들기</button><button id=joinRoom onclick="joinPrompt()">멀티플레이어로 참여하기</button></div><form id=first><input id=firstName maxlength=12 placeholder="닉네임 입력" required> <button class=go>싱글플레이</button></form><button id=skip class=go>싱글플레이　↵</button></section>
 <div id=meters><div><i id=hp></i><span id=hptext></span></div><div><i id=sp></i><span id=sptext></span></div></div><footer><nav id=slots></nav><button class=go id=bag>인벤토리 [I]</button><button id=moreFood>전환</button></footer><div class=pad id=leftPad><button id=dodge>회피</button><button id=snack>먹기</button><div id=walk><span>이동</span></div></div><div class=pad id=rightPad hidden><div id=shoot><span>투척</span></div></div>
 <div class=social><button id=nickname onclick="renamePlayer()">닉네임</button><button id="skill" onclick="cast()">Q 궁극기</button><button onclick="emotes()">이모트 [E]</button><button onclick="chat()">채팅</button><button id=patch onclick="updatePanel()">업데이트</button><span id=saving></span></div><p id=help>WASD / 방향키 이동　 Shift 달리기　 왼쪽 클릭 투척 · 꾹 눌러 연사　 휠 / 1–9·0 음식 선택　 Q 궁극기　 F · G 스킬　 R 먹기　 T 채팅　 Space 회피　 Esc 일시정지　 N 음악　 M 음소거</p></main>
 <script>const ink='#392539',cream='#fff1bc',gold='#ffbe39',red='#d74439',leaf='#578344'
@@ -392,7 +397,8 @@ const bosses=[
  ['토마토 대왕',1900,'부채꼴 · 추적 폭격 · 왕관 폭발',35],
  ['황금 벌여왕',2000,'나선 탄막 · 벌집 봉쇄 · 쌍회오리',50],
  ['수박 골렘',2200,'지면 강타 · 수박비 · 지진 파동',70],
- ['회랑지기 루멘',1,'부하 격파 후 루멘과 대결 · 태양 렌즈',100]
+ ['회랑지기 루멘',1,'부하 → 루멘 연속전 · 태양 렌즈',100],
+ ['루멘의 부하',1,'단독 전투 · 빛탄으로 태엽 풀기',10]
 ]
 const upgradeNames=['최대 체력','방어력','스태미나','투사체 속도']
 const upgradeUnits=['+15','+3%p','+20','+10%']
@@ -523,7 +529,13 @@ function initRaid(s){
    delete s.p.drinkReady
    s.vialVersion=2
   }
-  s.map=corridor;s.hazards??=[];return
+  // Retain spent and unspent bottles on an in-progress raid.
+  s.p.vials??=startingVials
+  s.map=corridor;s.hazards??=[]
+  if(b.lastMove===11&&!b.shelter&&s.hazards.some(h=>h.kind==='ring'&&h.growth<0)){
+   s.hazards=[];b.cd=.6;b.lastMove=-1
+  }
+  return
  }
  // Keep the remaining percentage when upgrading an existing raid save.
  const oldMax=b.maxHp||[280,360,450][s.bossIndex]
@@ -719,7 +731,7 @@ function scene(s,level,rule=0,mapIndex=0,bossIndex=0){
  p.gear=s.gear;p.rank=s.ranks[s.gear]
  let actors=[p]
  if(rule===4&&!town){
- const boss=actor(1,240,116);boss.hp=bosses[bossIndex][1];boss.maxHp=boss.hp;boss.phase=1;boss.turn=0;boss.queue=[];boss.clock=0;boss.lastMove=-1;boss.boss=true;if(bossIndex===3){keeperInit(boss,true);p.vials=startingVials;s.vialVersion=2}actors.push(boss)
+ const boss=actor(1,240,116);boss.hp=bosses[bossIndex][1];boss.maxHp=boss.hp;boss.phase=1;boss.turn=0;boss.queue=[];boss.clock=0;boss.lastMove=-1;boss.boss=true;if(bossIndex>=3){keeperInit(boss,true);p.vials=startingVials;s.vialVersion=2}actors.push(boss)
  }else if(!town){
  let team=rule===1,count=team?3+level*2:levels[level][1]
  if(rule===2){p.y=238;p.home=[240,238]}
@@ -730,7 +742,7 @@ function scene(s,level,rule=0,mapIndex=0,bossIndex=0){
  actors.push(a)
  }
  }
- return Object.assign(s,{level,rule,p,actors,district:0,arrived:null,bossIndex,hazards:[],marks:[],skillReady:[0,0],cooldown:0,skill:-1,effectEnd:0,map:town?village:rule===4&&bossIndex===3?corridor:maps[mapIndex],selectedAt:-1,ready:menu.map(()=>0),time:0,stamina:spMax(s),tired:false,shots:[],fx:[],drops:[],supply:0,mode:town?'town':'play',target:null})
+ return Object.assign(s,{level,rule,p,actors,district:0,arrived:null,bossIndex,hazards:[],marks:[],skillReady:[0,0],cooldown:0,skill:-1,effectEnd:0,map:town?village:rule===4&&bossIndex>=3?corridor:maps[mapIndex],selectedAt:-1,ready:menu.map(()=>0),time:0,stamina:spMax(s),tired:false,shots:[],fx:[],drops:[],supply:0,mode:town?'town':'play',target:null})
 }
 function equip(s,i){
  if(s.mode!=='armor'||s.level>=0)return
@@ -989,7 +1001,7 @@ function tick(s,k,dt,elapsed=dt){
  projectiles(s,dt)
  if(keeperRaid(s)){
   const boss=s.actors.find(a=>a.keeper)
-  if(boss.guard&&!boss.hp)summonLumen(s,boss)
+  if(s.bossIndex===3&&boss.guard&&!boss.hp)summonLumen(s,boss)
   if(openingKeeper(s))s.shots=[]
   else if(boss.guard&&boss.sleeping)s.shots=s.shots.filter(q=>q.at>boss.sleepAt)
  }
@@ -1011,11 +1023,15 @@ function tick(s,k,dt,elapsed=dt){
  }else if(!s.actors.some(a=>a.hp&&a.team===0))s.mode='lose'
  else if(!s.actors.some(a=>a.hp&&a.team!==0))s.mode='win'
  if(s.mode!=='play')s.sound?.(s.mode)
- if(!s.players&&s.mode==='win'){s.cash+=reward(s);if(keeperRaid(s))awardKeeper(s)}
+ if(!s.players&&s.mode==='win'){s.cash+=reward(s);if(s.rule===4&&s.bossIndex===3)awardKeeper(s)}
 }
 </script><script>// This encounter shares the fixed-step simulation with the Worker.
 const corridor={name:'황혼의 회랑',theme:3,props:[],water:[],bushes:[]}
-const keeperMoves=['태양 렌즈','흰 뼈 울타리','분침의 궤도','쌍둥이 해시계','뼈창의 행진','열두 시 종소리','시간의 파문','낙하 톱니','역행 진자','금빛 격자','초침 지뢰','일식']
+const keeperMoves=['태양 렌즈','흰 뼈 울타리','분침의 궤도','쌍둥이 해시계','뼈창의 행진','열두 시 종소리','시간의 파문','낙하 톱니','역행 진자','금빛 격자','초침 지뢰','일식',
+ '별자리 지뢰','지그재그 도화선','교차 지뢰판','나선 도화선','십자 기폭','시간의 발자국',
+ '내려오는 성문','압축 울타리','교차 송곳','계단 가시','뼈꽃','엇갈린 창대',
+ '부채꼴 렌즈','닫히는 햇살','사선 프리즘','거울 섬광','수평 일출','삼중 후광',
+ '태양 풍차','맞물린 시계','톱니 맞비']
 const keeperDialogue=[
  [0,'참 아름다운 날이야.'],
  [1.95,'새들은 지저귀고, 꽃들은 피어나고.'],
@@ -1023,9 +1039,26 @@ const keeperDialogue=[
  [7.45,'지옥에서 불타고 있어야 돼.']
 ]
 const overtureEnd=10.25
-const keeperOrders=[[0,6,1,7,2,4],[8,3,7,6,9,1,4,2,0],[11,5,10,8,9,4,6,3,7,2,1,0]]
+const firstMoves=[0,6,1,7,2,4,12,18,24,13,19,25]
+const secondMoves=[8,14,20,26,15,21,27,3,9,16,22,...firstMoves]
+const keeperOrders=[firstMoves,secondMoves,[11,5,10,17,23,28,29,30,31,32,...secondMoves]]
+const keeperCadence=[3.5,2.65,2.05]
+const duet=[[12,18],[14,26],[16,19],[20,25]]
+const trio=[[13,20,28],[12,23,26],[14,22,25]]
+function drawMove(b){
+ const order=keeperOrders[b.phase-1]
+ if(!b.deck?.length||b.deckPhase!==b.phase){
+  b.deckPhase=b.phase;b.deck=order.slice()
+  const first=b.turn===0?1:0
+  for(let i=b.deck.length-1;i>first;i--){
+   const j=first+Math.floor(Math.random()*(i+1))
+   const a=b.deck[j];b.deck[j]=b.deck[i];b.deck[i]=a
+  }
+ }
+ return b.deck.shift()
+}
 const keeperPace=[1,1.28,1.62]
-const startingVials=10
+const startingVials=5
 const laserPeriod=[3.6,2.6,1.75]
 const waveHalfWidth=[.56,.43,.31]
 const guardLimit=size=>60+30*(size-1)
@@ -1066,16 +1099,31 @@ function keeperOpening(s,b,dt){
  for(const v of s.players||[])v.input={}
 }
 
-function keeperRaid(s){return s.rule===4&&s.bossIndex===3}
+function keeperRaid(s){return s.rule===4&&(s.bossIndex===3||s.bossIndex===4)}
+function skipKeeper(s){
+ if(!keeperRaid(s)||s.mode!=='play')return
+ const b=s.actors.find(a=>a.keeper)
+ if(!b)return
+ if(b.intro<overtureEnd){
+  b.intro=overtureEnd;b.clock=0;b.cd=.52
+  s.sound?.('strike')
+ }else if(b.interlude>0){
+  b.interlude=0
+  if(b.sleeping)b.sleepAt=s.time
+  s.sound?.(b.sleeping?'chime':'strike')
+ }else if(b.speakUntil>b.clock)b.speakUntil=b.clock
+ else return
+ for(const v of s.players||[])v.input={}
+}
 function keeperInit(b,guard=false){
  Object.assign(b,{keeper:true,x:240,y:166,misses:0,drops:0,phase:1,cd:.52,sleeping:false,intro:0,
-  line:'',speakUntil:0,guard,laserIn:laserPeriod[0],laserTurn:0})
+  line:'',speakUntil:0,guard,laserIn:1.65,laserTurn:0})
  if(guard){
   b.limit=guardLimit(1);b.intro=overtureEnd;b.cd=1.4
   keeperSay(b,'루멘 님을 만나려면 나부터 넘어야지!',2.2)
  }
 }
-// Finish the gatekeeper in the same round. No payout or victory until Lumen falls.
+// The two-boss route stays in the same round until Lumen falls.
 function summonLumen(s,guard){
  const b=actor(guard.id,240,166)
  Object.assign(b,{boss:true,hp:1,maxHp:1,team:guard.team,turn:0,lastMove:-1,clock:0,queue:[]})
@@ -1091,7 +1139,6 @@ function summonLumen(s,guard){
   v.ready.fill(0)
  }
  s.sound?.('chime')
-
 }
 function keeperSay(b,line,duration=2.8){b.line=line;b.speakUntil=b.clock+duration}
 function keeperMiss(s,b){
@@ -1112,9 +1159,10 @@ function keeperMiss(s,b){
  }
  if(b.misses%300===0){
   s.hazards=[];s.shots=[];s.fx=[]
+  b.shelter=null;b.combo=null;b.deck=null
   b.interlude=intermissionLength;b.dodgeAt=-1;b.speakUntil=0;b.line=phaseScenes[b.drops-1][1]
-  if(b.drops<3)for(const v of s.players||[s])if(v?.p.hp)v.p.vials++
-  b.cd=.86;b.lastMove=-1;b.phase=Math.min(3,b.drops+1);b.turn=0;b.laserIn=laserPeriod[b.phase-1]
+  if(b.drops<3)for(const v of s.players||[s])if(v?.p.hp)v.p.vials+=2
+  b.cd=.86;b.lastMove=-1;b.phase=Math.min(3,b.drops+1);b.turn=0;b.laserIn=1.35
   if(b.drops===3){
    b.sleeping=true;b.sleepAt=s.time;b.pose='sleep';b.vx=b.vy=0
    s.sound?.('slumber')
@@ -1159,17 +1207,27 @@ function targetedLaser(s,b,dt,players){
  b.laserIn=(b.laserIn??laserPeriod[tier])-dt
  if(b.laserIn>0)return
  const j=b.laserTurn??0,target=players[j%players.length]
- const [x,y,u,v]=lensPath(target.x,target.y,(1+j*3)%8*Math.PI/8)
+ let [x,y,u,v]=lensPath(target.x,target.y,(1+j*3)%8*Math.PI/8)
+ if(Math.hypot(x-u,y-v)<155)[x,y,u,v]=lensPath(target.x,target.y,Math.PI/2)
  const warn=[.82,.69,.56][tier]
- s.hazards.push({kind:'ray',x,y,u,v,r:4,delay:warn,warn,life:.32,span:.32,
+ s.hazards.push({kind:'ray',x,y,u,v,r:4,delay:warn,warn,life:.42,span:.42,
   aimed:true,lockX:target.x,lockY:target.y})
  b.laserTurn=j+1;b.laserIn+=laserPeriod[tier]
  s.sound?.('sight',.66)
 }
-function keeperAttack(s,b,k,target){
+function keeperAttack(s,b,k,target,companions=[]){
  const tier=b.phase-1,extra=(s.partySize||1)-1
  const pace=b.guard?.75:keeperPace[tier],warn=b.guard?1.1:[.84,.66,.49][tier]
  const x=target.x,y=target.y
+ const protectedCast=k===11||companions.length>0
+ b.combo=companions.length?[k,...companions]:null
+ if(protectedCast){
+  // A straight walk from either wall reaches the strip in at most one second.
+  s.hazards=s.hazards.filter(h=>h.aimed&&h.delay>0)
+  b.shelter={y:169,half:21,until:b.clock+(tier===2?2.54:3.08)}
+  b.laserIn=Math.max(b.laserIn??0,.76)
+  for(const h of s.hazards)if(h.delay>0)h.warn=h.delay=1.28
+ }
  const add=(kind,x,y,u,v,r,delay,duration,props={})=>{
   for(const field of ['dx','dy','spin','growth'])if(props[field])props[field]*=pace
   const span=duration/pace
@@ -1215,7 +1273,7 @@ function keeperAttack(s,b,k,target){
   // All fronts share a hub and two opposing escape lanes, fixed at cast time.
   const gap=Math.atan2(y-b.y,x-b.x)+side*.74
   for(let j=0;j<(tier===2?3:2);j++){
-   add('ring',b.x,b.y,b.x,b.y,2.6,warn+j*1.52,3.25,
+   add('ring',b.x,b.y,b.x,b.y,2.6,warn+j*(tier===2?1.34:1.52),3.25,
     {radius:21,growth:84,gap,half:b.guard?.76:waveHalfWidth[tier],warn:warn+.38})
    s.hazards.at(-1).delay+=.38
   }
@@ -1249,24 +1307,39 @@ function keeperAttack(s,b,k,target){
   }
   lens(x,y,Math.PI/2,1.58)
  }else if(k===11){
-  // Two inward fronts meet at the hour mark. Roll through or escape the rim.
-  for(let j=0;j<2;j++)add('ring',240,166,240,166,4,warn+j*.98,2.65,{radius:246,growth:-92})
-  for(let j=0;j<3;j++)lens(240,166,b.turn*.41+Math.PI*j/3,1.48+j*.22)
+  // Eclipse contracts on both sides of the protected equator.
+  for(let j=0;j<2;j++)add('ring',240,169,240,169,4,warn+j*.63,2.12,{radius:232,growth:-98})
+  for(let j=0;j<3;j++)lens(240,169,.56+Math.PI*j/3,.36+j*.38)
+ }else clockPattern(k,b,x,y,add,lens,warn)
+ for(const move of companions)clockPattern(move,b,x,y,add,lens,warn)
+ if(protectedCast){
+  for(const h of s.hazards){
+   if(h.aimed)continue
+   h.delay=1.28+(h.delay-warn)*.76
+   h.warn=1.28
+  }
  }
- if(extra&&!b.guard&&k!==6){
+ if(extra&&!b.guard&&k!==6&&!protectedCast){
   const others=s.actors.filter(a=>a!==target&&a.hp&&a.human)
   for(let i=0;i<Math.ceil(others.length/3);i++){
    let a=others[(b.turn+i)%others.length]
    lens(a.x,a.y,b.turn+.65*i,.5+i*.4)
   }
  }
- if(k===6)b.waveHintUntil=b.clock+warn+.38+((tier===2?3.04:1.52)+2.75)/pace
+ if(k===6)b.waveHintUntil=b.clock+warn+.38+((tier===2?2.68:1.52)+2.75)/pace
  b.lastMove=k;act(b,'throw',.52)
  s.sound?.('windup',.75)
 }
 function keeperTick(s,b,dt){
  b.clock+=dt
  if(b.sleeping){b.pose='sleep';return}
+ if(b.shelter&&b.clock>=b.shelter.until){
+  b.shelter=null;b.combo=null
+  // Never uncover a live or nearly active shot under a player leaving cover.
+  s.hazards=s.hazards.filter(h=>h.aimed&&h.delay>0)
+  for(const h of s.hazards)h.delay=h.warn
+  if(s.hazards.length)b.laserIn=Math.max(1.15,b.laserIn)
+ }
  const t=b.clock,pace=b.guard?.65:keeperPace[b.phase-1]
  b.orbit=(b.orbit??Math.max(0,t-3.4)*.76)+dt*pace*.73
  const x=240+(b.guard?68:112)*Math.sin(b.orbit),y=138+26*Math.sin(b.orbit*1.72)+28*Math.max(0,1-t*1.7)
@@ -1275,10 +1348,15 @@ function keeperTick(s,b,dt){
  if(!players.length)return
  if(!b.guard)targetedLaser(s,b,dt,players)
  if(b.cd>0)return
- const order=b.guard?[0,6,1]:keeperOrders[b.phase-1]
- keeperAttack(s,b,order[b.turn%order.length],players[b.turn%players.length])
+ let group
+ if(b.guard)group=[[0],[6],[1]][b.turn%3]
+ else if(b.phase===3&&b.turn%6===4)group=trio[Math.floor(b.turn/6)%trio.length]
+ else if(b.phase>=2&&b.turn%4===2)group=duet[(Math.floor(b.turn/4)+b.phase-2)%duet.length]
+ else group=[drawMove(b)]
+ keeperAttack(s,b,group[0],players[b.turn%players.length],group.slice(1))
  b.turn++
- b.cd=b.guard?4.1:[3.8,2.92,2.18][b.phase-1]/(1+.045*((s.partySize||1)-1))
+ b.cd=b.guard?4.1:keeperCadence[b.phase-1]/(1+.045*((s.partySize||1)-1))
+ if(b.shelter)b.cd=Math.max(b.cd,b.shelter.until-b.clock)
  if(b.lastMove===6)b.cd=Math.max(b.cd,b.waveHintUntil-b.clock)
 }
 function touchesLine(a,h){
@@ -1297,7 +1375,7 @@ function keeperHazards(s,dt){
  if(!hold)s.hazards=s.hazards.filter(h=>{
   if(h.delay>0){
    h.delay-=dt
-   if(h.delay<=0)s.sound?.(h.kind==='bone'?'ivory':'ray',.68)
+   if(h.delay<=0)s.sound?.(h.aimed?'solarShot':h.kind==='bone'?'ivory':'ray',h.aimed?.98:.68)
    return true
   }
   if(h.spin){
@@ -1314,7 +1392,7 @@ function keeperHazards(s,dt){
  for(const a of s.actors){
   if(!a.hp||a.boss||a.gone)continue
   karmaStep(s,a,dt)
-  if(hold||a.pose==='roll'||!s.hazards.some(h=>h.delay<=0&&touchesLine(a,h))){a.contact=0;continue}
+  if(hold||b.shelter&&Math.abs(a.y-b.shelter.y)<=b.shelter.half||a.pose==='roll'||!s.hazards.some(h=>h.delay<=0&&touchesLine(a,h))){a.contact=0;continue}
   a.contact=(a.contact||0)-dt
   if(a.contact<=0){keeperContact(s,a);a.contact+=1/60}
  }
@@ -1337,6 +1415,109 @@ function castLens(s,p){
 function awardKeeper(s){
  const a=ensureArts(s)
  a.known[4]=true
+}
+
+// Patterns 12–32 share the same geometry, warnings and collision checks as the first twelve.
+function clockPattern(k,b,x,y,add,lens,warn){
+ const side=b.turn%2?1:-1,pi=Math.PI
+ const clamp=(v,lo,hi)=>Math.min(hi,Math.max(lo,v))
+ const cx=clamp(x,110,370),cy=clamp(y,133,202)
+ const mine=(u,v,t=0,r=17)=>{
+  if(u>=22&&u<=458&&v>=83&&v<=255)add('mine',u,v,u,v,r,warn+t,.46)
+ }
+ const bone=(u,v,w,h,t,dx=0,dy=0,life=1.4)=>add('bone',u,v,w,h,3.5,warn+t,life,{dx,dy})
+ const spoke=(u,v,a,ll,spin,t=0)=>add('hand',u,v,u+ll*Math.cos(a),v+ll*Math.sin(a),3,warn+t,1.9,{angle:a,spin,length:ll})
+ switch(k){
+ case 12: // Starburst with a hollow core
+  for(let j=0;j<8;j++)mine(cx+65*Math.cos(j*pi/4),cy+46*Math.sin(j*pi/4),.18*(j%2),15)
+  mine(cx,cy,1,23)
+  break
+ case 13: // A zigzag fuse travels from one side of the floor to the other.
+  for(let j=0;j<11;j++)mine(side>0?40+j*40:440-j*40,cy+32*(j%2?1:-1),j*.15,22)
+  break
+ case 14:
+  for(let j=0;j<7;j++)for(let i=0;i<3;i++)mine(51+j*63,108+i*58,((i+j)%2)*.96,19)
+  break
+ case 15: // An outward spiral
+  for(let j=0;j<15;j++){
+   const angle=side*j*.84
+   mine(cx+(13+8*j)*Math.cos(angle),cy+(9+4*j)*Math.sin(angle),j*.11,14)
+  }
+  break
+ case 16:
+  for(let j=-3;j<=3;j++){
+   mine(cx+j*47,cy,Math.abs(j)*.16)
+   if(j)mine(cx,cy+j*38,.9+Math.abs(j)*.1)
+  }
+  break
+ case 17: // Stepped fuse from the player's last position.
+  for(let j=0;j<6;j++)mine(clamp(x+side*j*30,30,450),clamp(y+Math.sin(j*.92)*43,91,245),.23*j,16+j)
+  break
+ case 18: // Two descending gates with shifted openings
+  for(let j=0;j<2;j++){
+   const gap=cx+side*(j?36:-36)
+   for(const [u,w] of [[21,gap-37],[gap+37,459]])bone(u,82,w,82,j*.92,0,133,1.36)
+  }
+  break
+ case 19: // Two fences close from both edges.
+  for(const d of [-1,1])for(const [v,h] of [[83,cy-28],[cy+28,255]])
+   bone(240+d*216,v,240+d*216,h,0,-d*127,0,1.78)
+  break
+ case 20:
+  for(let i=0;i<8;i++){
+   const u=47+55*i,v=i%2?255:83
+   bone(u,v,u,v+(i%2?23:-23),i*.12,0,i%2?-97:97,1.25)
+  }
+  break
+ case 21:
+  for(let i=0;i<7;i++){
+   const u=cx+(i-3)*44,v=cy+side*(i-3)*11
+   bone(u,v-16,u,v+16,.16*i,side*35,0,.7)
+  }
+  break
+ case 22:
+  for(let j=0;j<9;j++){
+   const angle=2*j*pi/9,u=Math.cos(angle),v=Math.sin(angle)
+   bone(cx+u*29,cy+v*29,cx+u*52,cy+v*52,0,u*114,v*114,1.95)
+  }
+  break
+ case 23:
+  for(let j=0;j<5;j++){
+   const v=100+34*j,u=j%2?457:23,d=j%2?-1:1
+   bone(u,v,u+d*53,v,j*.13,d*164,0,2.43)
+  }
+  break
+ case 24: // A fan sweeps around a fixed point.
+  for(let j=0;j<5;j++)lens(cx,cy,side*(.22+j*.28),j*.3)
+  break
+ case 25:
+  for(const d of [-1,1])for(let j=0;j<3;j++)lens(240+d*(173-j*65),165,pi/2,j*.47)
+  break
+ case 26:
+  for(let j=-2;j<=2;j++)lens(240+j*88,166,side*.81,.16*(j+2))
+  break
+ case 27:
+  for(let j=0;j<4;j++)lens(j%2?480-cx:cx,cy,pi/4+j*pi/2,.44*j)
+  break
+ case 28:
+  for(let i=0;i<3;i++)for(const d of [-1,1])lens(240,166+d*(16+27*i),0,i*.5)
+  break
+ case 29:
+  for(let i=0;i<3;i++)for(let j=0;j<3;j++)lens(94+i*146,162,j*pi/3+i*.45,.52*i)
+  break
+ case 30:
+  for(let j=0;j<4;j++)spoke(cx,cy,j*pi/2,99,side*1.15)
+  break
+ case 31:
+  for(const d of [-1,1])for(let j=0;j<2;j++)spoke(240+108*d,166,pi*j,110,d*1.58,(d+1)*.24)
+  break
+ case 32:
+  for(let j=0;j<10;j++){
+   const u=39+44*j,dy=j%2?-105:105,v=j%2?252:85
+   add('gear',u,v,u,v,8,warn+.22*(j%3),1.7,{dx:side*(j%2?24:-24),dy})
+  }
+  break
+ }
 }
 </script><script>// Each landscape is painted once in logical pixels. Moving objects share ground coordinates.
 function seeded(seed){
@@ -1795,6 +1976,10 @@ function drawBeam(h,t){
   beamPath(h,h.aimed?'#fff792':'#ffc2ab',h.aimed?2.4:1.75)
   g.setLineDash([])
  }else{
+  if(h.aimed){
+   beamPath(h,'#ff732956',h.r*2+16)
+   beamPath(h,'#ffcb38b3',h.r*2+8)
+  }
   beamPath(h,'#502442',h.r*2+3)
   beamPath(h,h.aimed?'#ff862e':bone?'#d69768':'#f34e73',2*h.r)
   beamPath(h,bone?'#fff4ce':'#fff0b9',1.23*h.r)
@@ -1815,6 +2000,13 @@ function drawBeam(h,t){
  }else{
   sunLens(h.x,h.y,t,!warm)
   if(h.kind==='ray')sunLens(h.u,h.v,t,!warm)
+  if(h.aimed&&!warm){
+   const p=1-h.life/h.span
+   for(let i=0;i<12;i++){
+    const a=i*Math.PI/6,d=7+(i%3+1)*6*p
+    box(h.lockX+Math.cos(a)*d-1,h.lockY+Math.sin(a)*d-1,2,2,i%2?cream:gold)
+   }
+  }
   if(h.aimed&&warm){
    g.translate(h.lockX,h.lockY)
    const radius=8+10*h.delay/h.warn
@@ -1833,14 +2025,41 @@ function drawKeeperRaid(){
  const b=s.actors.find(a=>a.keeper)
  if(!b)return
  if(b.intro<overtureEnd)return
- g.save();g.beginPath();g.rect(8,62,464,204);g.clip()
- for(const h of s.hazards||[])drawClockHazard(h,s.time)
+ const band=b.shelter
+ const shot=s.hazards.find(h=>h.aimed)
+ g.save();g.beginPath()
+ if(band){
+  g.rect(8,62,464,band.y-band.half-62)
+  g.rect(8,band.y+band.half,464,266-band.y-band.half)
+ }else g.rect(8,62,464,204)
+ g.clip()
+ for(const h of s.hazards)if(!h.aimed)drawClockHazard(h,s.time)
+ if(shot)drawClockHazard(shot,s.time)
  g.restore()
+ if(band){
+  const {y,half}=band
+  box(8,y-half,464,2*half,'#0f6261a6')
+  for(const side of [-1,1]){
+   const edge=y+side*half
+   box(8,edge-1,464,2,'#a6ffe4')
+   for(let i=0;i<16;i++){
+    const x=18+29*i,v=edge-side*(5+2*Math.sin(6*b.clock))
+    poly('#7effd4',x-4,v,x,v-4*side,x+4,v,x,v-side)
+   }
+  }
+  for(const x of [52,428])label('◆ 안전 ◆',x,y+3,'#bcffea',8.7)
+ }
+ if(shot){
+  const warm=shot.delay>0
+  box(11,5,91,20,'#3a182bf2')
+  box(11,23,Math.round(91*(warm?1-shot.delay/shot.warn:shot.life/shot.span)),2,warm?'#ffe356':'#ff7b36')
+  label(warm?'추가 레이저 · 조준':'추가 레이저 발사!',57,18,warm?'#fff699':'#ffa34d',8.4)
+ }
  const hue=b.sleeping?'#abe5fd':['#76ffe2','#ffbc5e','#ff7e9a'][b.phase-1]
  box(112,3,256,30,'#2d1d31');box(113,4,254,28,'#553747');box(115,5,250,26,'#281a31')
  label((b.guard?'루멘의 부하':'회랑지기 루멘')+'  ·  HP '+b.hp,165,16,cream,8)
  label('MISS  '+b.misses+' / '+(b.guard?b.limit:900),254,16,hue,8)
- label(b.sleeping?'잠듦':b.guard?'전초전':b.phase+' 페이즈',333,16,gold,8)
+ label(b.sleeping?'잠듦':b.guard?(s.bossIndex===4?'단독전':'전초전'):b.phase+' 페이즈',333,16,gold,8)
  if(b.guard){
   box(121,21,237,5,'#714759');box(121,21,Math.round(237*b.misses/b.limit),5,hue)
  }else for(let i=0;i<3;i++){
@@ -1849,18 +2068,24 @@ function drawKeeperRaid(){
   box(x,21,Math.round(77*Math.max(0,Math.min(300,b.misses-i*300))/300),5,hue)
  }
  let line=b.sleeping?'마지막 빛탄을 맞히세요!':keeperMoves[b.lastMove]
+ if(band)line=(b.combo?b.combo.map(k=>keeperMoves[k]).join(' + '):'일식')+'  ·  중앙 보호 구역으로!'
  if(b.lastMove===6&&b.clock<b.waveHintUntil)line='시간의 파문  ·  민트색 틈으로 이동!'
  if(line&&!(b.speakUntil>b.clock&&b.y<(b.sleeping?130:121))){
-  const width=Math.max(86,Math.min(315,line.length*8.4+16))
+  const width=Math.max(86,Math.min(404,line.length*8.4+16))
   box(240-width/2,35,width,14,'#301c31e8')
   label(line,240,45,'#ffe38c',8)
  }
 }
 function corridorPicker(){
- panel.innerHTML='<article class="atlas keeperGate"><h1>황혼의 회랑</h1><b>루멘의 부하 → 회랑지기 루멘</b><p>빛탄으로 부하의 회피를 '+guardLimit(net?.people.length||1)+'번 이끌어 내고 잠들면 한 발 더 맞히세요.<br>부하를 쓰러뜨리면 체력과 물약이 회복되고 루멘이 등장합니다.<br>루멘은 900번 회피한 뒤 잠듭니다.</p>'+
- '<small>빛의 물약 10병 [R] · 체력 +40, 카르마 −10 · 즉시 재사용<br>시간의 파문은 민트색 틈으로 피하세요.</small>'+
+ const soloGuard=s.raidChoice===4
+ const intro=soloGuard?'루멘의 부하 · 단독 전투':'루멘의 부하 → 회랑지기 루멘'
+ const detail=soloGuard?'부하를 쓰러뜨리면 전투가 종료됩니다.':'부하 격파 시 체력과 물약이 회복됩니다. 루멘은 900번 회피하면 잠듭니다.'
+ const prize=soloGuard?'10코인':'태양 렌즈 스킬 · 100코인'
+ const tip=soloGuard?'시간의 파문은 민트색 틈으로 피하세요.':'페이즈 전환마다 2병 추가 · 일식은 중앙의 민트색 보호 구역으로!'
+ panel.innerHTML='<article class="atlas keeperGate"><h1>황혼의 회랑</h1><b>'+intro+'</b><p>빛탄으로 부하의 회피를 '+guardLimit(net?.people.length||1)+'번 이끌어 내고 잠들면 한 발 더 맞히세요.<br>'+detail+'</p>'+
+ '<small>빛의 물약 5병 [R] · 체력 +40, 카르마 −10 · 즉시 재사용<br>'+tip+'</small>'+
  matchOptions().replace('아래 맵을 고르면','회랑에 입장하면')+
- '<button class="corridorOpen" onclick="enterArena(0)"><canvas width=480 height=270 id="corridorPreview"></canvas><b>회랑 입장　▶</b></button><small>승리 보상　태양 렌즈 스킬 · 100코인</small><button onclick="backToModes()">← 보스 선택</button><button onclick="resume()">마을로</button></article>'
+ '<button class="corridorOpen" onclick="enterArena(0)"><canvas width=480 height=270 id="corridorPreview"></canvas><b>회랑 입장　▶</b></button><small>승리 보상　'+prize+'</small><button onclick="backToModes()">← 보스 선택</button><button onclick="resume()">마을로</button></article>'
  el('corridorPreview').getContext('2d').drawImage(backdrops.get(corridor),0,0)
 }
 
@@ -1927,8 +2152,8 @@ function drawClockHazard(h,t){
   if(warn){
    g.globalAlpha=.58
    g.setLineDash([4,3])
-   beamPath({x:0,y:0,u:h.dx/h.dy*170,v:170},'#60223c',4)
-   beamPath({x:0,y:0,u:h.dx/h.dy*170,v:170},'#fff1b4',1.4)
+   beamPath({x:0,y:0,u:h.dx/Math.abs(h.dy)*170,v:Math.sign(h.dy)*170},'#60223c',4)
+   beamPath({x:0,y:0,u:h.dx/Math.abs(h.dy)*170,v:Math.sign(h.dy)*170},'#fff1b4',1.4)
    g.globalAlpha=1
   }
   g.rotate(t*5*(h.dx>0?1:-1))
@@ -2043,7 +2268,7 @@ function keeperInterlude(b){
  g.save();g.globalAlpha=a
  bubble({x:240},line,76,true,phase===1,typed)
  label(title,240,228,color,14)
- label(sleep?'빛탄 한 발로 마무리하세요':'빛의 물약 +1   ·   MISS '+b.misses+' / 900',240,246,cream,8.5)
+ label(sleep?'빛탄 한 발로 마무리하세요':'빛의 물약 +2   ·   MISS '+b.misses+' / 900',240,246,cream,8.5)
  g.restore()
 }
 </script><script>// Six shops share a hand-carved oak counter. Their roofs, guild crests,
@@ -2888,6 +3113,7 @@ function makeBank(){
  add('sting',[0,.055,680,93,.29,'reed'])
  add('windup',[0,.58,317,951,.18,'bell'],[.025,.65,475,1426,.08])
  add('ray',[0,.4,1220,97,.32,'reed'],[0,.48,2100,260,.34,'air'],[.05,.36,216,63,.31])
+ add('solarShot',[0,.13,1860,304,.37,'reed'],[0,.36,265,57,.28],[.012,.29,3740,440,.31,'air'])
  add('ivory',[0,.08,1250,340,.38,'crack'],[.03,.15,542,228,.25,'bell'])
  tune('slumber',[788,659,494,330,247],.17,.58)
  tune('open',[523,784],.075)
@@ -3544,10 +3770,10 @@ function specialShop(m){
    return '<button class="choice" '+(!cost||cost>s.cash?'disabled':'')+' onclick="train(s,'+i+');render();saveGame()"><b>'+(cost?cost+' 코인':'최고 단계')+'</b>'+name+'　Lv.'+rank+'<small>단계당 '+upgradeUnits[i]+'　·　현재 '+[hpMax(s),protection(s,s.gear)+'%',spMax(s),100+10*s.training[3]+'%'][i]+'</small></button>'
   }).join('')
  }else{
-  html='<h1>보스 레이드</h1><p>도전할 보스를 선택하세요.</p><div class="mapGrid raidChoices">'+bosses.map(([name,hp,desc,prize],i)=>'<button onclick="chooseBoss('+i+')"><canvas id="boss'+i+'" width="100" height="55"></canvas><b>'+name+'</b><small>체력 '+(i===3?1:hp*(net?.people.length||1))+' · 보상 '+prize+'코인<br>'+desc+'</small></button>').join('')+'</div>'
+  html='<h1>보스 레이드</h1><p>도전할 보스를 선택하세요.</p><div class="mapGrid raidChoices">'+bosses.map(([name,hp,desc,prize],i)=>'<button onclick="chooseBoss('+i+')"><canvas id="boss'+i+'" width="100" height="55"></canvas><b>'+name+'</b><small>체력 '+(i>=3?1:hp*(net?.people.length||1))+' · 보상 '+prize+'코인<br>'+desc+'</small></button>').join('')+'</div>'
  }
  panel.innerHTML='<article class="'+(m==='raid'?'atlas':'')+'">'+html+'<button onclick="resume()">마을로</button></article>'
- if(m==='raid')bosses.forEach((_,i)=>{const old=g;g=el('boss'+i).getContext('2d');if(i===3)drawKeeper(50,48,0,0,false);else giant(50,48,i,0);g=old})
+ if(m==='raid')bosses.forEach((_,i)=>{const old=g;g=el('boss'+i).getContext('2d');if(i===3)drawKeeper(50,48,0,0,false);else if(i===4){g.save();g.translate(50,48);g.scale(1.32,1.32);drawApprentice(0,0,.2,false);g.restore()}else giant(50,48,i,0);g=old})
 }
 function chooseBoss(i){
  s.raidChoice=i;s.pending=2;enterMode(4)
@@ -3606,7 +3832,7 @@ function toast(message){
 }
 function heroPacket(){
  const {training,gear,ranks,load,purchased,slot,arts}=s
- return {t:'hero',keeperVersion:4,busy:!!s.job,hero:{name:profile.name,skin:profile.skin,training,gear,ranks,load,purchased,slot,arts}}
+ return {t:'hero',keeperVersion:5,busy:!!s.job,hero:{name:profile.name,skin:profile.skin,training,gear,ranks,load,purchased,slot,arts}}
 }
 function sendRoom(m){
  if(net?.ws.readyState===1)net.ws.send(JSON.stringify(m))
@@ -3745,7 +3971,7 @@ function readRoom(m){
  if(net.first){net.first=false;render();if(!keeperRaid(s))toast(modes[s.rule]+' · '+(s.rule===1||s.rule>=5?(p.team?'빨강 팀':'파랑 팀')+' · ':'')+'아군 사격 '+(net.ff?'켬':'끔'))}
  if(m.result){
   net.playing=false;net.smooth=null;s.mode=m.result;keys={}
-  if(m.result==='win'&&keeperRaid(s))awardKeeper(s)
+  if(m.result==='win'&&s.rule===4&&s.bossIndex===3)awardKeeper(s)
   net.visitors.forEach(a=>{a.x=240;a.y=218;a.district=0;a.pose='idle';a.gesture=-1})
   s.sound(s.mode);prev='';render();saveGame()
  }
@@ -3789,7 +4015,7 @@ function networkFrame(t){
 function requestBattle(map){
  if(!net||net.id||net.playing)return
  syncHero()
- sendRoom({t:'start',rule:s.ruleChoice,level:s.pending,boss:s.raidChoice||0,map,ff:net.ff})
+ sendRoom({t:'start',rule:s.ruleChoice,level:s.pending,boss:s.ruleChoice===4?s.raidChoice:0,map,ff:net.ff})
 }
 function onlineModes(){
  const n=net.people.length
@@ -3875,6 +4101,7 @@ function paintActor(a){
 function render(){
  let town=s.level<0,m=s.mode
  const keeper=keeperRaid(s)&&s.actors.find(a=>a.keeper)
+ el('skipKeeper').hidden=!(keeper&&m==='play'&&!net?.id&&(openingKeeper(s)||keeper.speakUntil>keeper.clock))
  s.sound.battle(m==='play',keeper?(keeper.intro<overtureEnd?'prelude':'lumen'):'market',keeper?.phase||1)
  if(m==='intro')return
  g.drawImage(backdrops.get(s.map),0,0)
@@ -3991,7 +4218,7 @@ function render(){
  }else if(m!=='pause'){
  close='마을로 돌아가기'
  body='<p>'+(s.rule===2?'시간 종료 · ':'')+modes[s.rule]+' · '+Math.floor(s.time)+'초'+(m==='win'?' · 보상 '+reward(s)+' 코인':'')+'</p>'
- if(keeperRaid(s)&&m==='win')body+='<p><b>태양 렌즈 해금!</b>　능력·스킬 부스에서 F 또는 G에 장착하세요.</p>'
+ if(s.rule===4&&s.bossIndex===3&&m==='win')body+='<p><b>태양 렌즈 해금!</b>　능력·스킬 부스에서 F 또는 G에 장착하세요.</p>'
  if(s.rule===2)body+=[...s.actors].sort((a,b)=>b.score-a.score).map(a=>(a===s.p?'나':a.human?escapeName(a.name):'봇 '+a.id)+'　'+a.score.toFixed(2)+'초').join('<br>')
  }
  panel.innerHTML=`<article><h1>${title}</h1>${body}<button class=go onclick="resume()">${close}　↵</button></article>`
@@ -4030,7 +4257,7 @@ function enterMode(i){
  s.ruleChoice=i;s.mode='map';keys={};s.sound('open');render()
 }
 function mapPicker(){
- if(s.ruleChoice===4&&s.raidChoice===3)return corridorPicker()
+ if(s.ruleChoice===4&&s.raidChoice>=3)return corridorPicker()
  panel.innerHTML=`<article class="atlas"><h1>전투 맵 선택</h1><b>${levels[s.pending][0]} · ${modes[s.ruleChoice]}</b>${matchOptions()}<div class="mapGrid">${maps.map((map,i)=>`<button onclick="enterArena(${i})"><canvas width="480" height="270" id="preview${i}"></canvas><b>${map.name}</b><small>${map.description}</small></button>`).join('')}</div>
  <small>은신 중에도 가까운 상대는 나를 볼 수 있습니다. 던지면 1.2초 동안 위치가 드러납니다.</small>
  <button onclick="backToModes()">← 모드 선택</button><button onclick="resume()">마을로</button></article>`
@@ -4070,6 +4297,14 @@ function inventory(){
  s.sound('open');s.target=null;s.mode='inventory';keys={};render()}
 }
 el('bag').onclick=inventory
+function skipSpeech(){
+ if(el('skipKeeper').hidden||s.mode!=='play'||net?.id)return
+ if(net)sendRoom({t:'skipKeeper',round:net.round})
+ else skipKeeper(s)
+ el('skipKeeper').hidden=true
+ field.focus({preventScroll:true})
+}
+el('skipKeeper').onclick=skipSpeech
 function control(e){
  const physical={ArrowUp:'w',ArrowLeft:'a',ArrowDown:'s',ArrowRight:'d',KeyW:'w',KeyA:'a',KeyS:'s',KeyD:'d',KeyI:'i',KeyF:'f',ShiftLeft:'shift',ShiftRight:'shift',Space:' ',Escape:'escape',Enter:'enter'}
  const k=(e.key||'').toLowerCase()
@@ -4100,6 +4335,7 @@ window.addEventListener('keydown',e=>{
  }
  if([' ','enter'].includes(k))e.preventDefault()
  if(e.repeat)return
+ if(k==='enter'&&!el('skipKeeper').hidden)return skipSpeech()
  if(k==='enter')return resume()
  if(k==='i')return inventory()
  if(k==='escape'){if(net&&active()){memberInfo();return}if(active()){s.mode='pause';keys={}}else if(['shop','armor','forge','inventory','select','pause','raid','training'].includes(s.mode))resume();return}
