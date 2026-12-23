@@ -548,6 +548,7 @@ function initRaid(s){
   // Retain spent and unspent bottles on an in-progress raid.
   s.p.vials??=startingVials
   s.map=corridor;s.hazards??=[]
+  if(b.breath&&b.phase>=3)s.shots=[]
   if(!b.guard&&!b.sun&&b.misses===899&&b.hp&&s.mode==='pause')startSun(s,b)
   if(b.lastMove===11&&!b.shelter&&s.hazards.some(h=>h.kind==='ring'&&h.growth<0)){
    s.hazards=[];b.cd=.6;b.lastMove=-1
@@ -1161,7 +1162,7 @@ function keeperOpening(s,b,dt){
 }
 
 function keeperRaid(s){return s.rule===4&&(s.bossIndex===3||s.bossIndex===4||s.bossIndex===5)}
-function lastStand(s){return s.rule===4&&s.bossIndex===5&&s.actors.some(a=>a.breath&&a.phase>=4)}
+function lastStand(s){return s.rule===4&&s.bossIndex===5&&s.actors.some(a=>a.breath&&a.phase>=3)}
 function skipKeeper(s){
  if(!keeperRaid(s)||s.mode!=='play')return
  const b=s.actors.find(a=>a.keeper)
@@ -1446,6 +1447,7 @@ function keeperHazards(s,dt){
  const b=s.actors.find(a=>a.keeper)
  const hold=frozen(s,b)||b.freeze>0&&b.freeze<=1
  if(!hold)s.hazards=s.hazards.filter(h=>{
+  if(h.kind==='stolen')return flyStolenLight(s,h,dt)
   if(h.delay>0){
    h.delay-=dt
    if(h.delay<=0)s.sound?.(h.cue||(h.kind==='corona'?'sunImpact':h.aimed?'solarShot':h.kind==='bone'?'ivory':'ray'),h.aimed?.98:h.rain?.22:h.kind==='pit'?.34:.68)
@@ -1483,7 +1485,7 @@ function keeperHazards(s,dt){
   karmaStep(s,a,dt)
   const protectedFromLaser=underCover(a,refuge)
   if(hold||underCover(a,b.shelter)||a.pose==='roll'||
-   !s.hazards.some(h=>h.delay<=0&&!(protectedFromLaser&&h.aimed)&&touchesLine(a,h))){a.contact=0;continue}
+   !s.hazards.some(h=>h.kind!=='stolen'&&h.delay<=0&&!(protectedFromLaser&&h.aimed)&&touchesLine(a,h))){a.contact=0;continue}
   a.contact=(a.contact||0)-dt
   if(a.contact<=0){keeperContact(s,a);a.contact+=1/60}
  }
@@ -1716,20 +1718,20 @@ const breathNames=[
  '멈춰버린 시계','균열','백안','부러진 분침','역행하는 파편','마지막 심장박동',
  '시간 삭제','미래의 잔상','붉은 일식','시간 감옥','열두 개의 처형대','고장 난 초침',
  '시간 붕괴','의지의 폭우','깨진 태양','어제의 나','죽음의 경계','마지막 1초',
- '백색 태양','뼈창의 행진','뼈울타리','압축 뼈','교차 송곳','별자리 지뢰','내려오는 성문','교차 지뢰판','이중 패턴'
+ '백색 태양','뼈창의 행진','뼈울타리','압축 뼈','교차 송곳','별자리 지뢰','내려오는 성문','교차 지뢰판','이중 패턴','닫히는 지뢰','빼앗긴 빛탄'
 ]
 const breathOrder=[
  [],
  [0,1,19,2,23,3,4,20,5],
- [6,21,7,8,1,24,9,22,10,26,11],
- [12,13,14,1,26,15,25,16,20,17,26]
+ [6,21,7,8,1,24,9,22,10,26,11,27],
+ [28,12,13,14,1,28,26,15,25,16,28,20,17,27,26]
 ]
 const breathLaserPeriod=[0,3.6,2.85,2.2,1.85]
 const breathScenes=[
  null,
  ['죽음의 거부',9,'이상하네.','분명… 내 시간은 끝났을 텐데.','아직도 네가 보이는구나.','그렇다면, 조금만 더 버텨 볼까.'],
  ['의지의 폭주',5,'시곗바늘은 멈췄어.','그런데 이 소리… 내 안에서 들려.'],
- ['남아 있는 마지막 숨',5,'이제… 아무것도 느껴지지 않아.','그런데도 멈출 수가 없네.'],
+ ['남아 있는 마지막 숨',7.4,'네 안에… 아직 빛이 남았구나.','그 빛으로 내 시간을 잇겠다.'],
  ['LAST BREATH',4.8,'한 번만…','딱 한 번만 더.'],
  ['멈춘 시간',7,'아…','이제야 시간이 다시 흐르네.']
 ]
@@ -1737,7 +1739,7 @@ function clearedLumen(s){return s.arts?.known?.[4]===true}
 
 function beginBreathScene(s,b,phase){
  Object.assign(b,{phase,interlude:breathScenes[phase][1],x:240,y:169,vx:0,vy:0,
-  turn:0,clock:0,laserIn:1.25,laserTurn:0,cd:.65,lastMove:-1,echoes:[],dark:0,freeze:0})
+  turn:0,clock:0,castAt:null,lightWave:0,motion:0,laserIn:1.25,laserTurn:0,cd:.65,lastMove:-1,echoes:[],dark:0,freeze:0})
  s.hazards=[];s.shots=[];s.fx=[]
  for(const v of s.players||[s]){
   v.target=null
@@ -1749,7 +1751,11 @@ function breathDialogue(s,b,dt){
  const duration=breathScenes[b.phase][1],before=duration-b.interlude
  b.interlude=Math.max(0,b.interlude-dt)
  const after=duration-b.interlude
- const cue=[0,4.5,2.45,1.65,3.5,4.15][b.phase]
+ if(b.phase===3){
+  for(const [time,sound] of [[1.36,'windup'],[1.88,'pierce'],[2.84,'returnInk'],[3.23,'drain'],[5.48,'chime']])
+   if(before<time&&after>=time)s.sound?.(sound)
+ }
+ const cue=[0,4.5,2.45,1.89,3.5,4.15][b.phase]
  if(before<cue&&after>=cue)s.sound?.(['','chime','returnInk','glass','tick','slumber'][b.phase])
  for(const v of s.players||[])v.input={}
  if(b.interlude)return
@@ -1759,8 +1765,12 @@ function breathDialogue(s,b,dt){
  if(!s.players){s.cash+=reward(s);s.sound?.('win')}
 }
 function spendWill(s,b,cost){
- if(b.interlude||b.phase>=4)return
- b.will=Math.max(1,b.will-cost)
+ if(b.interlude||b.phase>=4||b.phase===3&&cost===1)return
+ b.will=Math.max([0,1000,500,1][b.phase],b.will-cost)
+ if(b.phase===3){
+  s.fx.push({x:b.x,y:b.y-25,text:'−'+cost,life:.48})
+  return
+ }
  if(cost===1){
   b.flash=.08
   s.sound?.('slip',.38)
@@ -1785,22 +1795,151 @@ function breathLasers(s,b,dt,heroes){
   s.hazards.push({kind:'ray',x:startX,y:startY,u,v,
    r:3,delay:warn,warn,life:.26,span:.26,aimed:true,lockX:x,lockY:y,cue:'solarShot'})
  }
+ if(b.phase===3){
+  spendWill(s,b,3)
+  if(b.will===1)b.cd=Math.max(b.cd,warn+.28)
+ }
  b.laserTurn=turn+1
  b.laserIn+=breathLaserPeriod[b.phase]
  s.sound?.('sight',.65)
 }
 
-// Use the original moving walls and mine layouts, with no shelter or laser reset.
-const inheritedMoves=[4,1,19,20,12,18,14]
-const breathPairs=[[12,18],[14,20],[19,12],[18,14]]
+// Distinct Last Breath layouts. A paired cast keeps every live beam and never grants cover.
+const breathPairs=[[23,24],[25,22],[21,23],[24,25]]
+function brokenClockPattern(s,b,k,p,paired=false){
+ const tier=b.phase,pace=[0,1.12,1.36,1.59][tier]
+ const warn=[0,.78,.68,.59][tier]+(paired?.14:0)
+ const sign=b.turn%2?1:-1
+ const cx=Math.max(111,Math.min(369,p.x)),cy=Math.max(135,Math.min(201,p.y))
+ function bone(x,y,u,v,dx,dy,delay,travel,r=4){
+  const life=travel/pace
+  s.hazards.push({kind:'bone',x,y,u,v,dx:dx*pace,dy:dy*pace,r,warn,delay:warn+delay/pace,life,span:life})
+ }
+ function mine(x,y,r,delay){
+  s.hazards.push({kind:'mine',x,y,u:x,v:y,r,warn,delay:warn+delay,life:.42,span:.42,cue:'rubble'})
+ }
+ switch(k){
+ case 19:{
+  // Two opposed marches. The gap shifts a lane on the return pass.
+  const start=Math.min(9,Math.max(0,Math.floor((p.x-24)/43.2)))
+  for(let wave=0;wave<2;wave++){
+   const d=wave?-sign:sign,slot=start+wave*(start<5?1:-1),y=d>0?82:256
+   for(let i=0;i<10;i++)if(i!==slot){
+    const x=45.6+43.2*i
+    bone(x-17,y,x+17,y,0,118*d,wave*1.32,1.58)
+   }
+  }
+  break
+ }
+ case 20:
+  for(let j=0;j<3+tier;j++){
+   const x=sign>0?23:457,v=118+(b.turn*23+41*j)%100,gap=22-tier*2
+   for(const [y,end] of [[82,v-gap],[v+gap,256]])bone(x,y,x,end,sign*126,0,.58*j,3.52)
+  }
+  break
+ case 21:
+  for(let wave=0;wave<2;wave++)for(const d of [-1,1]){
+   const x=240+d*216,gap=cy+sign*(wave?17:-17)
+   for(const [a,z] of [[82,gap-21],[gap+21,256]])bone(x,a,x,z,-d*155,0,wave*1.38,1.55)
+  }
+  break
+ case 22:
+  for(let j=0;j<11;j++){
+   const d=j%2?1:-1,y=d>0?82:256,x=41+j*40
+   bone(x,y,x-6*d,y-d*33,sign*d*32,d*110,.09*j,1.93)
+  }
+  break
+ case 23:
+  for(let j=0;j<12;j++){
+   const a=j*Math.PI/6+b.turn*.32
+   mine(cx+83*Math.cos(a),cy+49*Math.sin(a),17,.16*(j%2))
+   if(j%2===0)mine(cx+41*Math.cos(a+.26),cy+24*Math.sin(a+.26),14,.57)
+  }
+  mine(cx,cy,26,1.03)
+  break
+ case 24:
+  for(let j=0;j<3;j++){
+   const gap=cx+sign*(j===1?28:-28)
+   for(const [a,z] of [[21,gap-29],[gap+29,459]])bone(a,82,z,82,0,154,j*.88,1.18,4.5)
+  }
+  break
+ case 25:
+  for(let i=0;i<8;i++)for(let j=0;j<4;j++)mine(51+54*i,101+45*j,18,((i+j)%2)*.72)
+  for(let j=0;j<7;j++)mine(78+54*j,123+(j%3)*45,16,1.37)
+  break
+ case 27:
+  // Concentric fuses collapse on the locked position, with a rotating exit.
+  for(let wave=0;wave<3;wave++){
+   const count=16-4*wave
+   for(let j=1;j<count;j++){
+    const a=2*Math.PI*j/count+sign*(b.turn*.87+.53*wave)
+    const x=cx+(148-49*wave)*Math.cos(a),y=cy+(81-26*wave)*Math.sin(a)
+    if(x>=20&&x<=460&&y>=80&&y<=258)mine(x,y,17-wave,wave*.54)
+   }
+  }
+  mine(cx,cy,30,1.68)
+  break
+ }
+}
+function lightRaise(b){
+ if(b.castAt==null)return 0
+ const t=b.clock-b.castAt
+ return Math.max(0,Math.min(1,t/.43,(2.41-t)/.31))
+}
+function castStolenLight(s,b,heroes){
+ if(b.castAt==null)return
+ const t=b.clock-b.castAt
+ // Hold the caster still until the last volley leaves the fingertips.
+ b.y=b.castY+Math.max(0,147-b.castY)*lightRaise(b)
+ while(b.lightWave<12&&t>=.59+b.lightWave*.132){
+  const wave=b.lightWave++
+  for(const side of [-1,1])for(let i=0;i<2;i++){
+   const x=b.x+side*23,y=b.y-40-2*Math.sin(b.clock*3)
+   const a=(side===1?0:Math.PI)+side*(-.74+i*1.12+.38*Math.sin(wave*1.7))
+   const target=heroes[(wave+i+(side===1?1:0))%heroes.length]
+   s.hazards.push({kind:'stolen',x,y,u:x,v:y,r:2.4,angle:a,speed:102+wave%4*9,
+    turn:2.34+i*.46,owner:target.id,age:0,delay:0,life:1})
+  }
+  s.sound?.('prismShot',.42)
+ }
+ if(t>=2.41){b.castAt=null;delete b.castY}
+}
+function flyStolenLight(s,h,dt){
+ let target=s.actors[h.owner]
+ if(!target?.hp||target.gone){
+  target=s.actors.find(a=>a.hp&&!a.gone&&!a.boss)
+  if(target)h.owner=target.id
+ }
+ h.age+=dt
+ if(target){
+  const delta=Math.atan2(target.y-h.y,target.x-h.x)-h.angle
+  // Gradual steering. A missed bolt loses steering strength, never its flight speed.
+  const limit=h.turn*dt*Math.min(1,h.age*6)/(1+Math.max(0,h.age-1.48)**2*2)
+  h.angle+=Math.max(-limit,Math.min(limit,Math.atan2(Math.sin(delta),Math.cos(delta))))
+ }
+ h.u=h.x;h.v=h.y
+ h.x+=Math.cos(h.angle)*dt*h.speed;h.y+=Math.sin(h.angle)*dt*h.speed
+ for(const a of s.actors){
+  if(!a.hp||a.gone||a.boss||a.pose==='roll'||!touchesLine(a,h))continue
+  keeperContact(s,a)
+  return false
+ }
+ return h.x>20&&h.x<460&&h.y>82&&h.y<258
+}
 function breathCast(s,b,k,p){
  if(k>=19){
-  const moves=k===26?breathPairs[(b.pairTurn??0)%breathPairs.length]:[inheritedMoves[k-19]]
-  if(k===26)b.pairTurn=(b.pairTurn??0)+1
-  b.shelter=null
-  for(const move of moves)keeperAttack(s,b,move,p)
-  b.lastMove=k
-  b.pairLabel=k===26?moves.map(m=>breathNames[19+inheritedMoves.indexOf(m)]).join(' + '):''
+  b.lastMove=k;b.shelter=null;b.pairLabel=''
+  if(k===28){
+   b.castAt=b.clock;b.castY=b.y;b.lightWave=0;s.sound?.('drain',.54)
+  }else{
+   const moves=k===26?breathPairs[(b.pairTurn??0)%breathPairs.length]:[k]
+   if(k===26){
+    b.pairTurn=(b.pairTurn??0)+1
+    b.pairLabel=moves.map(m=>breathNames[m]).join(' + ')
+   }
+   for(const move of moves)brokenClockPattern(s,b,move,p,k===26)
+   s.sound?.('windup',.6)
+  }
   return
  }
  const hazards=s.hazards,tier=Math.min(3,b.phase),tau=Math.PI*2
@@ -1998,10 +2137,19 @@ function breathTick(s,b,dt){
  b.freeze=Math.max(0,b.freeze-dt)
  const heroes=s.actors.filter(a=>a.hp&&!a.gone&&playerState(s,a))
  if(!heroes.length)return
+ if(b.phase===3){
+  castStolenLight(s,b,heroes)
+  if(b.will<=1){
+   if(b.cd<=0&&b.castAt==null&&!s.hazards.some(h=>h.kind==='stolen'))beginBreathScene(s,b,4)
+   return
+  }
+ }
  const p=heroes[b.turn%heroes.length]
  breathLasers(s,b,dt,heroes)
  if(b.phase===4)return lastMinute(s,b,p)
- const t=b.clock*(.68+b.phase*.23)
+ if(b.castAt!=null||b.will<=1)return
+ b.motion=(b.motion??(b.clock-dt))+dt
+ const t=b.motion*(.68+b.phase*.23)
  b.x=240+109*Math.sin(t);b.y=159+31*Math.sin(t*1.64)
  if(b.cd>0)return
  const order=breathOrder[b.phase]
@@ -2010,9 +2158,10 @@ function breathTick(s,b,dt){
  b.turn++
  const count=s.partySize||1
  const cadence=[0,3.35,2.96,2.64][b.phase]/(1+.05*(count-1))
- const minimumDuration={4:4.18,8:3.09,11:3.61,17:3.14,20:[0,6.75,5.65,4.9][b.phase],26:2.9}
+ const minimumDuration={4:4.18,8:3.09,11:3.61,17:3.14,20:[0,6.15,5.25,4.7][b.phase],26:3.05,27:3.1,28:3.65}
  b.cd=Math.max(cadence,minimumDuration[k]||0)
- if(b.turn%2===0)spendWill(s,b,6+b.phase*3)
+ if(b.phase===3)spendWill(s,b,20)
+ else if(b.turn%2===0)spendWill(s,b,6+b.phase*3)
 }
 
 // The emerald above the middle aisle is reached from the walkable floor.
@@ -2065,7 +2214,7 @@ function descentTick(s,b,dt){
   box((j*107)%480+Math.sin(t+j)*5,251-u*205,1,2,j%3?'#ff9275':'#ffe9b6')
  }
 }
-function awakened(x,y,t,phase,eyes=false,flash=false){
+function awakened(x,y,t,phase,eyes=false,flash=false,rise=0,unarmed=false){
  const broken=phase>=3
  const hover=broken&&phase<5?6+Math.sin(t*3)*2:0
  g.save();g.translate(x,y)
@@ -2084,12 +2233,15 @@ function awakened(x,y,t,phase,eyes=false,flash=false){
  box(-7,-15,14,2,gold)
  poly('#ff164d',-6,-5,0,-10,7,-13,1,-8)
  box(-1,-10,3,3,'#fff3dc')
+ if(!rise&&!unarmed){
  box(2,-11,6,5,'#b0592c');box(2,-11,5,3,gold)
  g.save();g.translate(-12,-12);g.rotate(broken?t*2:.15)
  box(-1,-3,2,15,gold);box(0,-3,1,15,cream)
  oval(0,-4,3,3,gold);oval(0,-4,1.5,1.5,ink)
  box(-2,0,5,4,'#ef8f32');box(-2,0,4,2,cream)
  g.restore()
+ }
+ if(rise)chargedArms(t,rise)
  g.translate(0,-25);g.rotate(-.12+.035*Math.sin(t*3))
  for(let j=-2;j<=2;j++){
   g.save();g.rotate(j*.45)
@@ -2169,6 +2321,7 @@ function breathFloor(b){
  for(const h of s.hazards){
   if(h.aimed)continue
   const warning=h.delay>0
+  if(h.kind==='stolen'){stolenSpark(h.x,h.y,h.angle);continue}
   if(h.kind==='corona'){
    box(9,65,462,198,warning?'#b2073740':h.white?'#ffecbdbb':'#f2164988')
    if(h.white&&warning){
@@ -2205,16 +2358,17 @@ function breathFloor(b){
  g.restore()
  if(b.freeze>0&&b.freeze<=1)box(0,64,480,206,'#62ceff33')
  const final=b.phase===4
- const heading=final?'LAST BREATH  ·  '+(60-t).toFixed(1)+'초':'루멘 라스트 브래스    HP 0    ·    의지 '+b.will+' / 1500'
+ const heading=b.phase===3?'생존  ·  루멘의 남은 의지  '+b.will+' / 500':final?'LAST BREATH  ·  '+(60-t).toFixed(1)+'초':'루멘 라스트 브래스    HP 0    ·    의지 '+b.will+' / 1500'
  const name=final?(t<15?'역회전과 연속 레이저':t<30?'무너진 회랑':t<45?'세 개의 잔상':t<55?'폭주':'백색 태양  ·  민트색 원으로!'):b.lastMove===26?'이중 패턴  ·  '+b.pairLabel:breathNames[b.lastMove]
  box(81,4,318,31,'#230f26ed')
  label(heading,240,18,cream,11)
- box(90,24,300,6,'#521e3b');box(90,24,300*(final?(60-t)/60:b.will/1500),6,final?'#fff7b3':'#ff3558')
+ box(90,24,300,6,'#521e3b');box(90,24,300*(final?(60-t)/60:b.will/(b.phase===3?500:1500)),6,final?'#fff7b3':'#ff3558')
  label((final?'':b.phase+'페이즈   ')+(name||'')+(b.freeze>0&&b.freeze<=1?'  ·  '+b.freeze.toFixed(1):''),240,48,'#fff4e1',9)
 }
 function breathMoment(b){
  if(!b.interlude)return
  const [name,duration,...lines]=breathScenes[b.phase],t=duration-b.interlude
+ if(b.phase===3)return stealLight(t,lines)
  const end=b.phase===5,u=Math.max(0,Math.min(1,(t-4.12)/1.9))
  box(0,0,480,270,'#170a22bd')
  const v=t/duration
@@ -2232,10 +2386,10 @@ function breathMoment(b){
  g.globalAlpha=end?1-u:1
  awakened(0,0,t,b.phase,end&&t>1.1||b.phase===1&&t<1.6,b.phase===4&&Math.sin(7*t)>0)
  g.restore()
- if(b.phase===3||end){
+ if(end){
   for(let i=0;i<95;i++){
-   const f=end?u:Math.min(1,t*.5)
-   const x=240+Math.sin(i*14)*f*(25+i),y=(end?156:104)-f*(i%75)+f*f*(i%7)*18
+   const f=u
+   const x=240+Math.sin(i*14)*f*(25+i),y=156-f*(i%75)+f*f*(i%7)*18
    if(f>0)box(x,y,2+i%4,2+i%4,i%3?gold:cream)
   }
  }
@@ -2251,6 +2405,115 @@ function breathMoment(b){
   bubble({x:240},line,78,true,true,Math.ceil((lineTime%1)*line.length*2.2))
  }
  if(end&&t>6.35)box(0,0,480,270,'rgba(0,0,0,'+Math.min(1,(t-6.35)*1.6)+')')
+}
+
+function stolenSpark(x,y,angle,size=1){
+ g.save();g.translate(x,y);g.rotate(angle);g.scale(size,size)
+ poly('#41cbff66',-15,0,-2,-4,4,0,-2,4)
+ poly('#1d3757',-8,0,0,-3.4,4,0,0,3.4)
+ poly('#43edff',-7,0,0,-2.4,3.4,0,0,2.4)
+ box(-2,-1,4,2,'#fff');box(-1,-2,2,4,'#efffff')
+ g.restore()
+}
+function chargedArms(t,rise){
+ for(const side of [-1,1]){
+  g.save();g.scale(side,1)
+  const x=10+13*rise,y=-8-26*rise
+  const elbowX=10+10*rise,elbowY=-6-12*rise
+  for(const [color,w] of [[ink,6],['#9e5082',4],[gold,1.5]]){
+   beamPath({x:5,y:-13,u:elbowX,v:elbowY},color,w)
+   beamPath({x:elbowX,y:elbowY,u:x,v:y+2},color,w)
+  }
+  box(x-3,y,7,5,ink);box(x-2,y+1,5,3,gold)
+  for(let i=0;i<3;i++)box(x-2+2*i,y-2+(i===1?-1:0),1,4,cream)
+  const r=rise*(6+1.4*Math.sin(22*t))
+  oval(x,y,r,r,'#55faff55');oval(x,y,r*.55,r*.55,'#66f8ff')
+  box(x-1,y-1,2,2,'#fff')
+  g.restore()
+ }
+}
+function stealLight(t,lines){
+ const sat=v=>Math.max(0,Math.min(1,v)),ease=v=>sat(v)**2*(3-2*sat(v))
+ const thrust=ease((t-1.7)/.21),pull=ease((t-2.72)/.52),strike=thrust-pull
+ const hit=sat((t-1.86)/.37),shock=Math.sin(hit*Math.PI)
+ const rise=ease((t-4.89)/.84)*(1-ease((t-6.6)/.68))
+ const hero=s.p.hp?s.p:s.actors.find(a=>!a.boss&&a.hp)||s.p
+ const x=130-11*strike-3*shock,y=199-8*strike
+ g.drawImage(backdrops.get(corridor),0,0);breathBackdrop(t)
+ box(0,0,480,270,'#120d22d6')
+ g.save()
+ g.translate(3*shock*Math.sin(122*t),2*shock*Math.sin(t*81))
+ // The broken face stops on the instant the hour hand strikes.
+ g.save();g.translate(332,141);g.rotate((t-strike*.4)*.14)
+ for(let j=0;j<60;j++){
+  g.rotate(Math.PI/30)
+  if((j%13)>10)continue
+  box(-1,-91,j%5?1:3,j%5?5:14,j%5?'#75404e':'#cb814a')
+ }
+ g.restore()
+ for(const [u,w] of [[x,39],[332,61]])oval(u,201,w,7,'#0f081f')
+ for(let i=0;i<28;i++){
+  const f=(t*.46+i*.31)%1
+  box((i*157)%476,225-175*f,1,2,i%2?'#ff8e5a':'#93485d')
+ }
+ g.save();g.translate(332,201);g.scale(2.46,2.46)
+ awakened(0,0,t,3,false,false,rise,true)
+ g.restore()
+ // A hinged, broad hour hand, with a brass hub and a split diamond point.
+ const grip=308-34*strike,gy=151+4*strike
+ const tip=238-170*strike,ty=gy-60*(1-ease((t-.73)/.9))+8*strike+40*pull
+ const a=Math.atan2(ty-gy,tip-grip),len=Math.hypot(tip-grip,ty-gy)
+ function hand(){
+  g.save();g.translate(grip,gy);g.rotate(a)
+  poly('#261225',-25,-3,17,-8,len-35,-5,len-23,-11,len,0,len-23,11,len-35,5,17,8,-25,3)
+  poly('#e48034',-21,-2,17,-6,len-34,-4,len-22,-9,len-3,0,len-22,9,len-34,4,17,6,-21,2)
+  poly('#ffdc7d',0,-4,len-34,-3,len-22,-8,len-3,0,0,0)
+  box(13,-1,len-47,2,'#642e45')
+  poly('#9b203f',len-31,0,len-22,-4,len-13,0,len-22,4)
+  for(const [r,c] of [[12,ink],[10,gold],[7,'#52233d'],[4,cream]])oval(0,0,r,r,c)
+  g.restore()
+ }
+ if(t<4.16){
+  g.save();g.globalAlpha=1-ease((t-3.32)/.84)
+  beamPath({x:321,y:154,u:grip,v:gy},ink,15);beamPath({x:321,y:154,u:grip,v:gy},gold,8)
+  hand();g.restore()
+ }
+ g.save();g.translate(x,y);g.rotate(-.22*strike+.21*pull)
+ g.scale(4.4,4.4)
+ person({...hero,dir:1,x:0,y:0,skin:hero===s.p?profile.skin:hero.skin,held:null,pose:'idle'},t)
+ g.restore()
+ if(strike>.1){
+  g.save();g.beginPath();g.rect(x,122,160,74);g.clip();hand();g.restore()
+ }
+ if(t>1.85&&t<5.1){
+  const glow=(.6+.3*Math.sin(t*24))*(1-ease((t-3.5)/1.6))
+  oval(x,161,22*glow,22*glow,'#99ffff6b')
+  for(let i=0;i<12;i++){
+   const a=i*Math.PI/6,d=9+hit*(20+i%4*8)
+   if(hit<1)box(x+d*Math.cos(a),161+d*Math.sin(a),3,3,cream)
+  }
+  stolenSpark(x,161,t,glow*2)
+ }
+ if(t>3.08){
+  for(let i=0;i<48;i++){
+   const f=(t-3.08-i*.033)/1.04
+   if(f<0||f>=1)continue
+   const q=ease(f),height=65*Math.sin(i*9.8)-27
+   const u=x+(332-x)*q,v=161+Math.sin(Math.PI*f)*height
+   stolenSpark(u,v,Math.atan2(Math.cos(Math.PI*f)*height*Math.PI,202),.88+Math.sin(f*Math.PI)*.63)
+  }
+  const power=ease((t-3.96)/1.68)*(1-ease((t-5.57)/.87))
+  oval(332,161,38*power,38*power,'#29e4ff49')
+  oval(332,161,21*power,21*power,'#a1edff97')
+  stolenSpark(332,161,-t,power*3.5+.001)
+ }
+ g.restore()
+ if(t<1.72||t>5.43){
+  const msg=lines[t<1.72?0:1]
+  bubble({x:332},msg,52,true,true,Math.ceil((t<1.72?t:t-5.43)*20))
+ }
+ box(82,224,316,26,'#180d24ed')
+ label(t<3.12?'제 3 페이즈   ·   남아 있는 마지막 숨':t<5.58?'빛탄 흡수':'루멘이 의지를 다 쓸 때까지 버티세요',240,242,t<3.12?'#ffd68a':'#99faff',12)
 }
 </script><script>// Pixel-art entrance. Shared simulation time drives the impacts, cracks and landing.
 function sleepingHero(a,t){
@@ -4241,21 +4504,7 @@ function townArt(s,guest){
   const u=x+d*((t*14)%8+i*8-12)
   poly(c,u-3*d,y-6,u+4*d,y,u-3*d,y+6,u,y)
  }
- const near=old&&atEmerald(s.district,s.p)
- if(old){
-  const active=near&&clearedLumen(s)
-  const shade=active?'#a3ffec':'#a3ffec85'
-  oval(240,109,22,8,'#142d403b');g.strokeStyle=shade;g.lineWidth=1;g.stroke()
-  for(let i=0;i<12;i++){
-   const a=i*Math.PI/6
-   box(239+20*Math.cos(a),108+7*Math.sin(a),2,2,shade)
-  }
-  if(active)for(let i=0;i<8;i++){
-   const f=(i*.27+t*.54)%1
-   box(239+12*Math.cos(i*6.7+f),105-f*42,1.6,2,'#b1ffed')
-  }
- }
- const hint=near?(guest?'방장이 보석 앞에서 잠들면 함께 내려갑니다':clearedLumen(s)?'보석이 울린다…  이모트 [E]  ·  잠자기':'보석은 회랑지기 루멘을 이긴 자에게만 응답한다'):old?(guest?'방장이 포털을 열면 함께 입장합니다':'전투할 포털을 선택하세요  ·  ◀ 상점가'):'상점을 고르거나 오른쪽 고대 유적 표지판을 누르세요'
+ const hint=old?(guest?'방장이 포털을 열면 함께 입장합니다':'전투할 포털을 선택하세요  ·  ◀ 상점가'):'상점을 고르거나 오른쪽 고대 유적 표지판을 누르세요'
  box(118,252,244,16,ink);label(hint,240,263,cream,8)
  if(s.arrived!=null&&t-s.arrived<.36)box(0,0,480,270,'rgba(255,238,169,'+(.7*(1-(t-s.arrived)/.36))+')')
 }
@@ -4738,6 +4987,9 @@ function makeBank(){
  add('staff',[0,.07,410,119,.36],[0,.07,1390,320,.27,'air'],[0,.47,1183,1180,.17,'metal'],[.015,.36,2462,2458,.09,'metal'])
  add('dragLift',[0,.55,1180,1191,.21,'metal'],[0,.66,2153,2166,.1,'metal'],[.02,.35,382,1500,.42,'air'])
  add('limp',[0,.13,164,57,.37],[0,.18,733,160,.23,'air'],[.23,.27,540,193,.13,'air'])
+ add('pierce',[0,.075,2360,280,.4,'crack'],[0,.38,186,41,.6,'reed'],[.01,.62,1623,1620,.21,'metal'],[.04,.46,1013,980,.21,'metal'])
+ add('drain',[0,1.34,192,1450,.22,'air'],[.17,1.52,110,870,.12],[.48,1.02,440,1740,.11,'bell'],[.89,1,665,1320,.12,'bell'])
+ add('prismShot',[0,.11,1320,410,.14,'bell'],[0,.13,1660,200,.28,'air'],[.02,.13,650,270,.17])
  add('breath',[0,.54,226,463,.46,'air'],[.37,.82,588,133,.33,'air'],[.42,.72,104,60,.088,'reed'])
  add('dusk',[0,3.9,110,110,.19,'bell'],[.13,3.2,164.81,164.81,.14,'bell'],[.45,2.95,220,220,.09,'bell'],[.74,2.5,246.94,246.94,.12,'bell'])
  add('returnInk',[0,.58,160,37,.36],[.03,1.52,93,49,.28,'reed'],[0,1.3,660,1833,.16,'air'],[1.14,.34,2237,530,.35,'air'],[1.21,2.37,329.62,329.62,.15,'bell'])
@@ -5032,7 +5284,7 @@ function emotes(){
   const have=profile.moves.includes(i),now=gesturing(s.p,s.time)&&s.p.gesture===i
   return '<button '+(have?'':'disabled')+' onclick="perform('+i+')">'+n+'<small>'+(have?now?'사용 중':i<2?'한 번':'계속':'잠김')+'</small></button>'
  }).join('')
- const gate=s.mode==='town'&&atEmerald(s.district,s.p)
+ const gate=s.mode==='town'&&s.district===1
  const options=gate&&net&&!net.id?'<p><label><input type="checkbox" '+(net.ff?'checked':'')+' onchange="net.ff=this.checked"> 아군 사격 허용</label></p>':''
  popup('이모트',buttons+options+'<p><button class="go" onclick="perform(-1)">동작 멈추기</button></p><small>움직이거나 공격하면 동작이 멈춰요. 잠긴 이모트는 마을 상점에서 구매하세요.</small>')
 }
@@ -5049,10 +5301,10 @@ function perform(i){
  dialog.close()
  if(net)netGesture(i)
  if(i!==sleepGesture||s.mode!=='town'||!atEmerald(s.district,s.p))return
- if(net?.id)return toast('방장이 보석 앞에서 잠들면 함께 내려갑니다.')
+ if(net?.id)return toast('방장만 전투를 시작할 수 있어요.')
  if(!clearedLumen(s))return toast('먼저 회랑지기 루멘을 한 번 이겨야 합니다.')
  if(net){
-  if(net.keeperVersion<8)toast('서버 업데이트 후 새 방에서 다시 시도하세요.')
+  if(net.keeperVersion<9)toast('서버 업데이트 후 새 방에서 다시 시도하세요.')
   return
  }
  const origin=s.p
@@ -5498,7 +5750,7 @@ function toast(message){
 }
 function heroPacket(){
  const {training,gear,ranks,load,purchased,slot,arts}=s
- return {t:'hero',keeperVersion:Math.min(8,net?.keeperVersion??8),busy:!!s.job,hero:{name:profile.name,skin:profile.skin,training,gear,ranks,load,purchased,slot,arts}}
+ return {t:'hero',keeperVersion:Math.min(9,net?.keeperVersion??9),busy:!!s.job,hero:{name:profile.name,skin:profile.skin,training,gear,ranks,load,purchased,slot,arts}}
 }
 function sendRoom(m){
  if(net?.ws.readyState===1)net.ws.send(JSON.stringify(m))
@@ -5559,7 +5811,7 @@ function connectRoom(code,create){
   if(m.t==='joined'){
    clearTimeout(timeout);joining=null
    net={ws,code,id:m.id,keeperVersion:m.keeperVersion??5,people:[],visitors:[],ff:false,playing:false,lastMove:'',next:0,hero:'',round:0}
-   if(net.keeperVersion<8)syncHero()
+   if(net.keeperVersion<9)syncHero()
    net.timer=setInterval(()=>sendRoom({t:'ping'}),20000)
    dialog.close();document.querySelector('main').classList.remove('opening')
    document.body.classList.add('inRoom')
@@ -5724,7 +5976,7 @@ function paintActor(a){
  if(a.keeper){
   if(a.sun||a.intro<overtureEnd||a.interlude>0)return
   if(a.breath&&a.phase===5)return
-  if(a.breath)return awakened(a.x,a.y,a.clock,a.phase,false,a.flash>0)
+  if(a.breath)return awakened(a.x,a.y,a.clock,a.phase,false,a.flash>0,lightRaise(a))
   const u=Math.max(0,1-(s.time-(a.dodgeAt??-1))/.13)
   const step=!a.sleeping?Math.sin(u*Math.PI)*4*(a.misses%2?1:-1):0
   if(a.guard)return drawApprentice(a.x+step,a.y,a.clock,a.sleeping)
@@ -5876,6 +6128,7 @@ function render(){
  if(keeper){
   const title='빛의 물약 × '+s.p.vials
   el('slots').innerHTML='<button class="on">✧ 빛탄 × ∞　·　길게 눌러 연사<small>'+(keeper.breath?'빛탄 한 발에 의지 −1':keeper.guard?'부하가 잠들면 한 발 더 맞히세요':'회피 300회마다 땀방울 1개')+'</small></button><button id="drink" '+(locked?'disabled':'')+'><span class="vial"></span> '+title+' [R]<small>체력 +40 · KR −10 · 즉시 재사용</small></button>'
+  if(keeper.breath&&keeper.phase===3)el('slots').firstElementChild.textContent='빛탄을 빼앗겼습니다 · 루멘의 의지가 소진될 때까지 버티세요'
   if(keeper.breath&&keeper.phase>=4)el('slots').firstElementChild.textContent=keeper.phase===4?'마지막 60초 · 이동과 회피로 버티세요':'멈춘 시간'
   if(keeper.sun)el('slots').firstElementChild.textContent=keeper.sun.stage==='dodge'?'태양 폭풍 · 36초 생존  /  이동 · 회피 · 물약':'마지막 일격'
   el('drink').onclick=()=>{if(s.mode==='play')keys.eat=true}
@@ -6137,7 +6390,7 @@ requestAnimationFrame(loop)
  if(h.node===el('shoot'))update(h)
  }
  const play=s.mode==='play'
- const caption=keeperRaid(s)?'빛탄':'투척'
+ const caption=lastStand(s)?'봉인':keeperRaid(s)?'빛탄':'투척'
  if(el('shoot').firstElementChild.textContent!==caption)el('shoot').firstElementChild.textContent=caption
  el('rightPad').hidden=!play
  el('snack').hidden=!play||s.rule===3
