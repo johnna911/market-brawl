@@ -2015,7 +2015,7 @@ function setBossClear(v,i,won){
 const chaosNames=['개기일식','운석 폭격','대홍수','시간 정지','중력 붕괴','토네이도','코인 비','거대화','소형화','닭 변신','위치 교환','로켓 발사','복제','투명 인간','강제 댄스','황금 프라이팬','달걀 개틀링건','바나나 핵폭탄','삭제의 지팡이','루멘의 분침','세라피온의 사슬','관리자 강림','봉인 해제','보스 러시','루멘의 귀환','음식 대재앙','서버 오류','신들의 전쟁']
 function chaosStart(w,m){
  if(m.id===-1){chaosClear(w);return '이벤트 전체 해제'}
- if(w.mode!=='play')return '전투 시작 후 사용하세요.'
+ if(!['play','town'].includes(w.mode))return '창을 닫고 다시 시도하세요.'
  if(!Number.isInteger(m.id)||!chaosNames[m.id]||![10,30,60,120].includes(m.duration)||![1,2,3,4,5].includes(m.power))return '설정을 확인하세요.'
  const id=m.id,target=m.target
  if(target!==-1&&!w.actors.some(a=>a.id===target&&!a.boss&&!a.gone))return '대상을 다시 선택하세요.'
@@ -2027,23 +2027,28 @@ function chaosStart(w,m){
  c.list.push(e)
  if(id===10){
   const pool=w.actors.filter(a=>a.hp&&!a.boss)
-  const a=pool.find(a=>a.id===target)||pool[Math.floor(Math.random()*pool.length)]
-  const others=pool.filter(b=>b!==a),b=others[Math.floor(Math.random()*others.length)]
-  if(!b){c.list.pop();return '두 명 이상 필요합니다.'}
+  const a=target===-1?pool[Math.floor(Math.random()*pool.length)]:pool.find(a=>a.id===target)
+  if(!a){c.list.pop();return '대상이 없습니다.'}
+  const others=pool.filter(b=>b!==a&&b.district===a.district),b=others[Math.floor(Math.random()*others.length)]
+  if(!b){c.list.pop();return '같은 장소에 두 명 이상 필요합니다.'}
   ;[a.x,b.x]=[b.x,a.x];[a.y,b.y]=[b.y,a.y]
+  a.force=b.force=true
   e.end=w.time+1
  }
  w.sound?.(id===22?'floorSplit':id===21?'clockBell':'phase')
  return chaosNames[id]+' 시작'
 }
 function chaosClear(w){
+ if(w.level<0&&w.chaos&&!w.chaos.remote){
+  w.fx=[];w.p.hp=hpMax(w);w.p.slow=0
+ }
  delete w.chaos
  for(const a of w.actors){delete a.mods;delete a.weapon;delete a.lockUntil;delete a.erased;delete a.gunAt;delete a.cast;delete a.past;delete a.previous}
  w.shots=w.shots.filter(q=>!q.eventShot)
 }
 function chaosHurt(w,a,n){
  if(!a.hp||a.boost?.immune||a.keeper||a.pose==='roll'||a.erased>w.time||a.mods?.[11]||a.mods?.[4])return
- a.hp=Math.max(0,a.hp-n)
+ a.hp=Math.max(w.level<0?1:0,a.hp-n)
  if(!a.hp)act(a,'down',.38)
  w.fx.push({x:a.x,y:a.y-17,text:'−'+n,life:.42})
 }
@@ -2070,6 +2075,7 @@ function chaosTick(w,dt){
   if(a.mods[3])continue
   if(a.mods[5]){
    const x=240+100*Math.sin(t)-a.x,y=165+42*Math.cos(t)-a.y
+   if(w.level<0&&w.mode==='town'&&a.district!=null)w.map=a.district?ruins:village
    move(w,a,(x-y)*dt*a.mods[5],(y+x)*dt*a.mods[5])
   }
  }
@@ -2100,7 +2106,7 @@ function chaosTick(w,dt){
  }
  c.objects=c.objects.filter(o=>{
   if(!c.list.some(e=>e.id===o.id))return false
-  const targets=live.filter(a=>o.target===-1||o.target===a.id)
+  const targets=live.filter(a=>(o.district==null||o.district===a.district)&&(o.target===-1||o.target===a.id))
   if(o.kind==='fall'&&t-o.at>=1){
    for(const a of targets)if(dist(a,o)<(o.id===25?11:22))chaosHurt(w,a,o.id===25?2:4+o.p)
    w.fx.push({x:o.x,y:o.y,i:o.food,r:18,life:.32});return false
@@ -2115,7 +2121,9 @@ function chaosTick(w,dt){
   if(o.kind==='fall'||o.kind==='coin'&&t-o.at<.7)return true
   const a=targets.find(a=>dist(a,o)<11)
   if(!a)return true
-  if(o.kind==='coin'){const v=playerState(w,a);if(!v)return true;v.cash+=o.p;w.sound?.('coin')}
+  if(o.kind==='coin'){if(w.sounds)a.coins=(a.coins||0)+o.p
+   else {const v=playerState(w,a);if(!v)return true;v.cash+=o.p}
+   w.sound?.('coin')}
   else if(o.kind==='peel'){a.lockUntil=t+.55;act(a,'roll',.55);a.dx=0;a.dy=0}
   else chaosHurt(w,a,2+o.p)
   return false
@@ -2132,15 +2140,15 @@ function chaosWeapon(w,a,k,dt){
  act(a,'throw',.13)
  if(id===16){
   if(w.shots.length>=175)return true
-  w.shots.push({a,x:a.x,y:a.y,vx:Math.cos(angle),vy:Math.sin(angle),age:0,at:w.time,i:4,eventShot:true})
+  w.shots.push({a,x:a.x,y:a.y,vx:Math.cos(angle),vy:Math.sin(angle),age:0,at:w.time,i:4,eventShot:true,district:a.district})
   w.sound?.('throw4',.23);return true
  }
  const x=Math.max(21,Math.min(459,k.x)),y=Math.max(83,Math.min(257,k.y+8))
  a.cast={id,x,y,at:w.time}
  w.sound?.(id===17?'floorSplit':'strike')
- if(id===17)for(let i=0;i<24&&w.chaos.objects.length<100;i++)w.chaos.objects.push({id,kind:'peel',x:30+Math.random()*420,y:90+Math.random()*158,at:w.time,end:w.time+7,target:-1})
+ if(id===17)for(let i=0;i<24&&w.chaos.objects.length<100;i++)w.chaos.objects.push({id,kind:'peel',district:a.district,x:30+Math.random()*420,y:90+Math.random()*158,at:w.time,end:w.time+7,target:-1})
  for(const b of w.actors){
-  if(!b.hp||b===a||!canHit(w,a,b)||b.keeper)continue
+  if(b.district!==a.district||!b.hp||b===a||!canHit(w,a,b)||b.keeper)continue
   if(id===15?dist(a,b)>58:dist({x,y},b)>(id===20?95:id===17?80:30))continue
   if(id===15){const h=Math.atan2(b.y-a.y,b.x-a.x);for(let i=0;i<100;i++)move(w,b,5*Math.cos(h),5*Math.sin(h))}
   if(id===18)b.erased=w.time+1.7
@@ -2149,6 +2157,27 @@ function chaosWeapon(w,a,k,dt){
   if(id<=17)chaosHurt(w,b,12+p*4)
  }
  return true
+}
+
+// Town shots have no inventory cost and cannot end a round.
+function plazaShots(w,dt){
+ if(w.chaos?.list.some(e=>e.id===3))return
+ w.shots=w.shots.filter(q=>{
+  q.age+=dt;q.x+=q.vx*dt*280;q.y+=q.vy*dt*280
+  const victim=q.age>.04&&w.actors.find(a=>a!==q.a&&a.district===q.district&&dist(q,a)<10)
+  if(victim)chaosHurt(w,victim,4)
+  return !victim&&q.x>20&&q.x<460&&q.y>82&&q.y<258&&!obstacle(q.district?ruins:village,q.x,q.y)
+ })
+ w.fx=w.fx.filter(f=>(f.life-=dt)>0)
+}
+function plazaAim(w,a,k,dt){
+ if(!k||!Number.isFinite(k.x)||!Number.isFinite(k.y)||a.mods?.[3]||a.mods?.[11]||a.mods?.[14]||a.erased>w.time||a.lockUntil>w.time)return
+ if(a.mods?.[9]&&(k.fire||k.tap)&&!(a.gunAt>w.time)&&w.shots.length<175){
+  const h=Math.atan2(k.y+8-a.y,k.x-a.x)
+  a.gunAt=w.time+.12
+  w.shots.push({a,x:a.x,y:a.y,i:4,age:0,vx:Math.cos(h),vy:Math.sin(h),eventShot:true,district:a.district})
+  w.sound?.('throw4',.3)
+ }else chaosWeapon(w,a,k,dt)
 }
 </script><script>// Coordinates refer to feet on the ground. Props block walking and throws.
 const market={name:'햇살 장터',theme:0,description:'넓은 광장과 통 사이로 빠르게 이동하세요.',
@@ -2461,7 +2490,11 @@ function tick(s,k,dt,elapsed=dt){
  }
  const p=s.p
  if(!town&&!s.players&&(s.seraphClear||s.rule===4&&s.bossIndex===6))blinkStep(s,k)
- if(s.chaos)chaosTick(s,dt)
+ if(s.chaos&&!s.chaos.remote){
+  if(town)s.p.district=s.district
+  chaosTick(s,dt)
+  if(town)plazaShots(s,dt)
+ }
  if(s.rule===2&&s.time>=hill.limit-1e-8)s.time=hill.limit
  if(!town&&!keeperRaid(s)&&s.rule!==3&&(s.supply-=dt)<=0){
  s.supply=4
@@ -2488,7 +2521,10 @@ function tick(s,k,dt,elapsed=dt){
  if(a.action<=0)a.pose='idle'
  if(a.boss){bossTick(s,a,dt);continue}
  const input=human?.input||k
- if(a.mods&&human)chaosWeapon(s,a,input,dt)
+ if(a.mods&&human&&!s.chaos?.remote){
+  if(town)plazaAim(s,a,input,dt)
+  else chaosWeapon(s,a,input,dt)
+ }
  let x=+!!input.d-!!input.a,y=+!!input.s-!!input.w,speed=62
  if(human&&(input.mx||input.my)){x=input.mx;y=input.my}
  if(!human){
@@ -2504,7 +2540,13 @@ function tick(s,k,dt,elapsed=dt){
  fire(s,a,j,target.x+target.vx*t+(Math.random()*2-1)*error,target.y+target.vy*t+(Math.random()*2-1)*error)}
  }else{
  const s=human,k=input,p=a,i=a.mods?.[9]||s.rule===3||keeperRaid(s)?4:s.load[s.slot]
- if(k.art){activateArt(s,k.art-1);k.art=0}
+ if(k.art){
+  if(town&&a.mods?.[27]){
+   s.mode='play'
+   try{activateArt(s,k.art-1)}finally{s.mode='town'}
+  }else activateArt(s,k.art-1)
+  k.art=0
+ }
  if(x||y)s.target=null
  if(s.target&&dist(p,s.target)<1)s.target=null
  if(s.target){if(s.target.destination!=null)speed=129;x=s.target.x-p.x;y=s.target.y-p.y}
@@ -2541,6 +2583,7 @@ function tick(s,k,dt,elapsed=dt){
  if(s.players)for(const v of s.players)if(v)v.input.tap=v.input.roll=v.input.eat=v.input.art=0
  k.tap=k.roll=k.eat=false
  if(town){
+ if(s.p.mods?.[3]||s.p.erased>s.time||s.p.lockUntil>s.time||s.p.mods?.[14]||s.p.mods?.[11])return
  if(obstacle(s.map,p.x,p.y,true))clearExit(p,s.map)
  let place=townPlaces(s).find(b=>dist(p,b)<(b.destination!=null?19:15)&&(!s.target||s.target===b||s.target.i==null&&!s.target.type&&s.target.destination==null))
  if(place?.destination!=null){travel(s,place);return}
@@ -8032,7 +8075,7 @@ function chooseBoss(i){
  s.raidChoice=i;s.pending=2;enterMode(4)
 }
 function cast(slot=0){
- if(!dialog.open&&s.mode==='play'&&s.p.hp)keys.art=slot+1
+ if(!dialog.open&&(s.mode==='play'||s.mode==='town'&&s.p.mods?.[27])&&s.p.hp)keys.art=slot+1
 }
 function artTabs(tab){
  return '<div class="artTabs">'+['능력치','궁극기 Q','스킬 F · G'].map((name,i)=>'<button class="'+(tab===i?'on':'')+'" onclick="openArts('+i+')">'+name+'</button>').join('')+'</div>'
@@ -8042,7 +8085,7 @@ function artHud(){
  for(let n=0;n<3;n++){
   const btn=el(['skill','artF','artG'][n])
   if(!btn)continue
-  btn.hidden=s.level<0
+  btn.hidden=s.level<0&&!s.p.mods?.[27]
   if(btn.hidden)continue
   const i=a.equip[n],name=(n?artNames:powerNames)[i],wait=Math.max(0,Math.ceil((n?s.skillReady[n-1]:s.cooldown)-s.time))
   const msg='QFG'[n]+' · '+name+(wait?' '+wait+'초':'')
@@ -8051,7 +8094,7 @@ function artHud(){
    btn.title=n?artInfo[i]:ultDetails(i,a.levels[i])
   }
   const full=n>0&&(i===0&&s.p.hp>=hpMax(s)&&s.p.slow<=0||i===1&&s.stamina>=spMax(s)&&s.p.dodge<=0)
-  btn.disabled=full||sunCut(s)||!!openingKeeper(s)||!!wait||!s.p.hp||s.mode!=='play'
+  btn.disabled=full||sunCut(s)||!!openingKeeper(s)||!!wait||!s.p.hp||s.mode!=='play'&&!(s.mode==='town'&&s.p.mods?.[27])
  }
 }
 function ultDetails(i,level){
@@ -8182,7 +8225,39 @@ function lobbyMove(a,m){
  Object.assign(a,{district:m.district===1?1:0,x:m.x,y:m.y,dir:m.dir??1,pose:m.pose||'idle',walk:m.walk||0})
  if(a.pose!=='idle')applyGesture(a,-1)
 }
+function plazaState(m){
+ if(net.playing||s.level>=0)return
+ if(m.clear){
+  if(s.chaos?.remote){
+   chaosClear(s)
+   for(const a of [s.p,...net.visitors]){
+    delete a.mods;delete a.weapon;delete a.lockUntil;delete a.erased;delete a.cast
+    a.hp=a.maxHp||hpMax(s);a.slow=0
+   }
+   s.fx=[];keys.fire=keys.tap=false
+  }
+  return
+ }
+ const offset=s.time-m.time
+ s.chaos=m.chaos;s.chaos.remote=true
+ s.chaos.objects=s.chaos.objects.filter(o=>o.district==null||o.district===s.district)
+ for(const e of s.chaos.list){e.start+=offset;e.end+=offset}
+ for(const o of s.chaos.objects)o.at+=offset
+ for(const q of m.actors){
+  const a=q.id===net.id?s.p:net.visitors.find(v=>v.uid===q.id)
+  if(!a)continue
+  if(q.force){a.x=q.x;a.y=q.y;if(a===s.p)s.target=null}
+  Object.assign(a,{mods:q.mods,weapon:q.weapon,lockUntil:q.lockUntil==null?0:q.lockUntil+offset,erased:q.erased==null?0:q.erased+offset,cast:q.cast,slow:q.slow,hp:q.hp})
+  if(q.cast)q.cast.at+=offset
+  if(a.mods?.[27]){s.cooldown=0;s.skillReady=[0,0]}
+ }
+ s.cash+=m.coins
+ s.shots=m.shots.filter(q=>q.district===s.district)
+ s.fx=m.fx
+ for(const [name,gain] of m.sounds)s.sound(name,gain)
+}
 function readRoom(m){
+ if(m.t==='plaza'){plazaState(m);return}
  if(m.t==='bulletin'){chaosNotice(m.text);return}
  if(m.t==='panel'){panelReply(m.boost,m.message);return}
  if(m.t==='notice'){toast(m.message);return}
@@ -8269,6 +8344,10 @@ function networkFrame(t){
  }else if(s.level<0){
   if(net.id&&['select','raid','map'].includes(s.mode)){
    clearExit(s.p,s.map);s.mode='town';s.target=null;keys={};toast('방장만 포털을 열 수 있어요.')
+  }
+  if(s.chaos?.remote&&s.mode==='town'&&(s.p.weapon||s.p.mods?.[9])&&(keys.fire||net.wasFiring||keys.plazaTap)&&(keys.plazaTap||t>=(net.aimAt||0))){
+   sendRoom({t:'aim',x:keys.x,y:keys.y,fire:keys.fire,tap:keys.plazaTap})
+   net.aimAt=t+60;net.wasFiring=keys.fire;keys.plazaTap=false
   }
   if(t<net.next)return
   net.next=t+65;syncHero()
@@ -8561,7 +8640,7 @@ function render(){
  else if(keeper?.descent)drawDescent(keeper.descent)
  else if(keeper)keeperMoment(keeper)
  deathAuras()
- if(s.chaos&&m==="play")chaosPaint()
+ if(s.chaos&&(m==="play"||m==="town"))chaosPaint()
  el('accountBtn').hidden=m!=='town'
  el('replay').hidden=m!=='town';el('networkMenu').hidden=m!=='town'
  let status=(s.rule===4?(keeper?.breath?'부서진 마지막 복도':s.map.name)+' · 보스 레이드':town?s.map.name:s.map.name+' · '+levels[s.level][0]+' · '+modes[s.rule]+'　'+(s.rule===2?Math.ceil(Math.max(0,hill.limit-s.time))+'초 남음'+(!s.p.hp?' · 부활 '+Math.max(0,s.p.revive).toFixed(1)+'초':''):s.rule===1||s.rule>=5?(net?(s.p.team?'내 팀 빨강 · ':'내 팀 파랑 · '):'')+'파랑 '+s.actors.filter(a=>!a.team&&a.hp).length+' : '+s.actors.filter(a=>a.team&&a.hp).length+' 빨강'+(!s.p.hp?' · 관전':''):'남은 상대 '+s.actors.filter(a=>a!==s.p&&a.hp).length))+'　｜　'+armor[s.gear][0]+(s.p.rank?' +'+s.p.rank:'')+'　<b>● '+s.cash+' 코인</b>'
@@ -8786,7 +8865,7 @@ field.tabIndex=0
 field.addEventListener('pointerdown',()=>field.focus({preventScroll:true}))
 function aim(e){let r=field.getBoundingClientRect();keys.x=(e.clientX-r.left)*480/r.width;keys.y=(e.clientY-r.top)*270/r.height}
 field.onmousemove=aim
-field.onmousedown=e=>{if(s.mode==='intro'){endTitle();return;}if(e.button===0){aim(e);if(s.mode==='town'){const road=roads[s.district]
+field.onmousedown=e=>{if(s.mode==='intro'){endTitle();return;}if(e.button===0){aim(e);if(s.mode==='town'&&(s.p.weapon||s.p.mods?.[9])&&!e.shiftKey){keys.fire=keys.tap=true;keys.plazaTap=!!net;return}if(s.mode==='town'){const road=roads[s.district]
  const sign=Math.abs(keys.x-road.x)<43&&keys.y>road.y-55&&keys.y<road.y+18
  const emerald=s.district===1&&Math.abs(keys.x-240)<28&&keys.y<85
  s.target=emerald?{x:240,y:109}:sign?road:(s.district?gates.find(b=>Math.abs(b.x-keys.x)<32&&keys.y>b.y-61&&keys.y<b.y+10):booths.find(b=>Math.abs(b.x-keys.x)<37&&keys.y<=105))||{x:Math.max(26,Math.min(454,keys.x)),y:Math.max(89,Math.min(249,keys.y))}}else if(s.mode==='play'){keys.fire=true;keys.tap=true}}}
@@ -8867,13 +8946,13 @@ requestAnimationFrame(loop)
  if(e.pointerType==='mouse'&&node===field||!active())return
  e.preventDefault()
  if(node===el('shoot')&&s.rule===4&&s.bossIndex===6){keys.blink=true;return}
- if(s.mode==='town'&&node===field){field.onmousedown(e);return}
- if(s.mode==='town'&&node===el('shoot'))return
+ if(s.mode==='town'&&!(s.p.weapon||s.p.mods?.[9])&&node===field){field.onmousedown(e);return}
+ if(s.mode==='town'&&!(s.p.weapon||s.p.mods?.[9])&&node===el('shoot'))return
  for(const [id,h] of held)if((node===el('walk'))===(h.node===el('walk')))release(id)
  node.setPointerCapture(e.pointerId)
  const h={node,x:e.clientX,y:e.clientY,input:keys}
  held.set(e.pointerId,h);update(h)
- if(node!==el('walk')&&keys.fire)keys.tap=true
+ if(node!==el('walk')&&keys.fire){keys.tap=true;keys.plazaTap=!!net&&!net.playing}
  })
  node.addEventListener('pointermove',e=>{
  const h=held.get(e.pointerId)
@@ -8889,7 +8968,7 @@ requestAnimationFrame(loop)
  const play=s.mode==='play'
  const caption=s.rule===4&&s.bossIndex===6?'순간이동':lastStand(s)?'봉인':keeperRaid(s)?'빛탄':'투척'
  if(el('shoot').firstElementChild.textContent!==caption)el('shoot').firstElementChild.textContent=caption
- el('rightPad').hidden=!play
+ el('rightPad').hidden=!play&&!(s.mode==='town'&&(s.p.weapon||s.p.mods?.[9]||s.p.mods?.[27]))
  el('snack').hidden=!play||s.rule===3
  const potion=keeperRaid(s)
  const snack=potion?'회복':'먹기'
@@ -10014,11 +10093,11 @@ window.addEventListener('blur',()=>{if(farmUI)farmUI.keys={}})
 function installChaos(){
  const root=document.createElement('section')
  root.id='chaosControls'
- root.innerHTML=`<details><summary>⚡ 애드민 어뷰즈 · 전투 이벤트</summary>
+ root.innerHTML=`<details><summary>⚡ 애드민 어뷰즈 · 전체 지역</summary>
  <div class="adminFarm"><label>대상<select id="chaosWho"></select></label>
  <label>초<select id="chaosTime"><option>10</option><option selected>30</option><option>60</option><option>120</option></select></label></div>
  <div class="adminFarm"><label>강도<input type="range" min="1" max="5" value="4" id="chaosPower"><output>80%</output></label></div>
- <small>멀티는 인증한 방장 전용 · 무기는 장착 후 조준하고 발사</small>
+ <small>멀티는 인증한 방장 전용 · 마을과 포털방 동시 적용 · 무기 장착 중 Shift+클릭으로 이동</small>
  ${chaosNames.map((n,i)=>([0,7,15,21].includes(i)?'<strong>'+({0:'세계 조작',7:'플레이어',15:'전용 무기',21:'특별 이벤트'})[i]+'</strong>':'')+'<button data-event="'+i+'">'+n+'</button>').join('')}
  <div class="adminFarm"><input id="chaosText" placeholder="전체 공지" maxlength="65"><button data-event="-2">공지</button></div>
  <button data-event="-1">■ 모든 효과 해제</button></details>`
@@ -10027,7 +10106,8 @@ function installChaos(){
  function refresh(){
   const old=who.value
   who.replaceChildren(new Option('전체',-1))
-  for(const a of s.actors)if(!a.boss&&!a.gone)who.add(new Option(a.name||(a===s.p?'나':'봇 '+a.id),a.id))
+  const people=net&&!net.playing?net.people.map(p=>({...p,id:p.uid})):s.actors
+  for(const a of people)if(!a.boss&&!a.gone)who.add(new Option(a.name||(a===s.p?'나':'봇 '+a.id),a.id))
   if([...who.options].some(o=>o.value===old))who.value=old
  }
  root.querySelector('details').ontoggle=refresh
@@ -10113,7 +10193,7 @@ function chaosPortal(id,u){
    label(String(i%2),240+Math.sin(i*9)*(225-194*f),y-28+Math.cos(i*7)*49*f+(1-f)*120,c,5)
   }
   g.save();g.translate(240,y+27);g.scale(5,5)
-  person({...s.actors[0],pose:'idle',held:null,x:0,y:0,dir:1},u)
+  person({...((net&&!net.playing?net.people.find(p=>!p.uid):null)||s.actors[0]),pose:'idle',held:null,x:0,y:0,dir:1},u)
   poly(gold,-5,-17,-6,-21,-2,-19,0,-23,2,-19,6,-21,5,-17)
   g.restore()
   if(u>1.55&&u<3.5)abRing(240,133,(u-1.55)*164,(u-1.55)*63,c,3)
