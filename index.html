@@ -152,6 +152,14 @@ main:not(.opening){width:min(96vw,109vh,1350px)}
 #adminBox .adminFarm label{display:flex;align-items:center;flex:1;gap:6px}
 .adminFarm input,.adminFarm select{color:#fff0ca;font:inherit;background:#24192e;border:1px solid #ac776a;padding:3px 5px;min-width:0;width:92px;flex:1;border-radius:4px;color-scheme:dark}
 #adminBox .adminFarm button{width:74px;padding:4px 2px;min-height:26px}
+#chaosControls{grid-column:1/-1;background:#21172d;padding:6px;border-radius:5px;color:#95ffda}
+#chaosControls summary{cursor:pointer;font-weight:bold}
+#chaosControls strong{display:block;margin:5px;color:#ffd47c}
+#chaosControls button{width:49%;font-size:11px;margin:2px 0}
+#chaosControls button[data-event="-1"]{background:#9d3047;width:100%}
+#chaosControls button[data-event="21"],#chaosControls button[data-event="22"]{background:#693c99}
+#chaosControls .adminFarm{margin-top:6px}
+#chaosControls select{width:60px}
 </style><style>#netToast{position:fixed;z-index:12;top:5%;left:50%;transform:translateX(-50%);width:max-content;max-width:93vw;background:#231a2cf5;border:2px solid #ffd385;border-radius:9px;padding:9px 15px;font-size:14px;text-align:center;pointer-events:none;color:#fff2c7}
 #multiTitle{display:none}
 .opening #multiTitle{display:flex;position:absolute;gap:6px;top:3%;right:2%;font-size:clamp(11px,1.2vw,16px)}
@@ -2003,6 +2011,145 @@ function setBossClear(v,i,won){
  if(i===6)v.seraphClear=won
  return bosses[i][0]+' · '+(won?'승리한 적 있음':'승리 기록 없음')
 }
+</script><script>// Round-local events. The room owns the clock, targets, damage and random rolls.
+const chaosNames=['개기일식','운석 폭격','대홍수','시간 정지','중력 붕괴','토네이도','코인 비','거대화','소형화','닭 변신','위치 교환','로켓 발사','복제','투명 인간','강제 댄스','황금 프라이팬','달걀 개틀링건','바나나 핵폭탄','삭제의 지팡이','루멘의 분침','세라피온의 사슬','관리자 강림','봉인 해제','보스 러시','루멘의 귀환','음식 대재앙','서버 오류','신들의 전쟁']
+function chaosStart(w,m){
+ if(m.id===-1){chaosClear(w);return '이벤트 전체 해제'}
+ if(w.mode!=='play')return '전투 시작 후 사용하세요.'
+ if(!Number.isInteger(m.id)||!chaosNames[m.id]||![10,30,60,120].includes(m.duration)||![1,2,3,4,5].includes(m.power))return '설정을 확인하세요.'
+ const id=m.id,target=m.target
+ if(target!==-1&&!w.actors.some(a=>a.id===target&&!a.boss&&!a.gone))return '대상을 다시 선택하세요.'
+ const c=w.chaos??={list:[],objects:[]}
+ const group=n=>n>=15&&n<=20?15:[7,8,9].includes(n)?7:[21,22,23,24].includes(n)?21:n
+ const keep=q=>group(q.id)!==group(id)
+ c.list=c.list.filter(keep);c.objects=c.objects.filter(keep)
+ const e={id,target,p:m.power,start:w.time,end:w.time+m.duration,next:0}
+ c.list.push(e)
+ if(id===10){
+  const pool=w.actors.filter(a=>a.hp&&!a.boss)
+  const a=pool.find(a=>a.id===target)||pool[Math.floor(Math.random()*pool.length)]
+  const others=pool.filter(b=>b!==a),b=others[Math.floor(Math.random()*others.length)]
+  if(!b){c.list.pop();return '두 명 이상 필요합니다.'}
+  ;[a.x,b.x]=[b.x,a.x];[a.y,b.y]=[b.y,a.y]
+  e.end=w.time+1
+ }
+ w.sound?.(id===22?'floorSplit':id===21?'clockBell':'phase')
+ return chaosNames[id]+' 시작'
+}
+function chaosClear(w){
+ delete w.chaos
+ for(const a of w.actors){delete a.mods;delete a.weapon;delete a.lockUntil;delete a.erased;delete a.gunAt;delete a.cast;delete a.past;delete a.previous}
+ w.shots=w.shots.filter(q=>!q.eventShot)
+}
+function chaosHurt(w,a,n){
+ if(!a.hp||a.boost?.immune||a.keeper||a.pose==='roll'||a.erased>w.time||a.mods?.[11]||a.mods?.[4])return
+ a.hp=Math.max(0,a.hp-n)
+ if(!a.hp)act(a,'down',.38)
+ w.fx.push({x:a.x,y:a.y-17,text:'−'+n,life:.42})
+}
+function chaosTick(w,dt){
+ const c=w.chaos,t=w.time
+ c.list=c.list.filter(e=>e.end>t)
+ if(!c.list.length)return chaosClear(w)
+ const live=w.actors.filter(a=>!a.gone&&a.hp&&!a.boss)
+ const add=o=>{if(c.objects.length<100)c.objects.push(o)}
+ for(const a of w.actors){
+  a.mods={}
+  if(a.erased<=t)delete a.erased
+  if(!a.hp)continue
+  for(const e of c.list){
+   if(e.id===3?a.id===0:a.boss||e.target!==-1&&e.target!==a.id)continue
+   a.mods[e.id]=e.p
+  }
+  a.weapon=[15,16,17,18,19,20].find(i=>a.mods[i])
+  if(a.mods[27]){
+   const v=playerState(w,a)
+   if(v){v.cooldown=0;v.skillReady=[0,0]}
+  }
+  if(a.mods[2])a.slow=Math.max(.05,a.slow)
+  if(a.mods[3])continue
+  if(a.mods[5]){
+   const x=240+100*Math.sin(t)-a.x,y=165+42*Math.cos(t)-a.y
+   move(w,a,(x-y)*dt*a.mods[5],(y+x)*dt*a.mods[5])
+  }
+ }
+ for(const e of c.list){
+  const {id,p,target}=e,u=t-e.start
+  if((e.id===21||e.id===22)&&!e.cue&&t-e.start>1.6){w.sound?.(e.id===21?'thump':'glass');e.cue=true}
+  if(t<e.next)continue
+  const foes=live.filter(a=>a.mods[id]),victim=foes[Math.floor(Math.random()*foes.length)]
+  const x=32+Math.random()*416,y=96+Math.random()*144
+  e.next=t+1/(.55+p*.32)
+  const spawn=(kind,x,y,life,extra={})=>add({id,p,target,kind,x,y,at:t,end:Math.min(e.end,t+life),...extra})
+  if(id===1||id===25||id===21&&u>2){
+   const count=id===25?12:1
+   for(let i=0;i<count;i++)spawn('fall',i?30+Math.random()*420:victim?.x??x,i?90+Math.random()*156:victim?.y??y,1.1,{food:i%10})
+  }
+  if(id===6)spawn('coin',x,y,6)
+  if(id===0||id===22&&u>2){
+   spawn('beast',id===22?240:x,id===22?131:y,6,{face:Math.floor(Math.random()*3)})
+  }
+  if(id===23||id===24){
+   const n=id===24?3:Math.min(6,Math.floor(u*7/(e.end-e.start)))
+   const count=4+p+n
+   for(let i=0;i<count;i++){
+    const angle=n===1?u+i*6.28/count:n===2?Math.PI*(.25+.5*i/count):n===3||n===4?Math.PI/2+(i-count/2)*.14:Math.PI*i/(count-1)+.25*Math.sin(u*3)
+    spawn('bolt',n===3||n===4?40+i*390/count:240,112,3,{dx:Math.cos(angle)*(70+n*10),dy:Math.sin(angle)*(70+n*10),n})
+   }
+  }
+ }
+ c.objects=c.objects.filter(o=>{
+  if(!c.list.some(e=>e.id===o.id))return false
+  const targets=live.filter(a=>o.target===-1||o.target===a.id)
+  if(o.kind==='fall'&&t-o.at>=1){
+   for(const a of targets)if(dist(a,o)<(o.id===25?11:22))chaosHurt(w,a,o.id===25?2:4+o.p)
+   w.fx.push({x:o.x,y:o.y,i:o.food,r:18,life:.32});return false
+  }
+  if(t>=o.end)return false
+  if(o.kind==='beast'){
+   const a=targets.sort((a,b)=>dist(a,o)-dist(b,o))[0]
+   if(a){const f=dt*(28+o.p*6)/Math.max(1,dist(a,o));o.x+=(a.x-o.x)*f;o.y+=(a.y-o.y)*f}
+   if(w.shots.some(q=>dist(q,o)<10))return false
+  }
+  if(o.kind==='bolt'){if(c.list.some(e=>e.id===3)){o.end+=dt;return true}o.x+=dt*o.dx;o.y+=dt*o.dy}
+  if(o.kind==='fall'||o.kind==='coin'&&t-o.at<.7)return true
+  const a=targets.find(a=>dist(a,o)<11)
+  if(!a)return true
+  if(o.kind==='coin'){const v=playerState(w,a);if(!v)return true;v.cash+=o.p;w.sound?.('coin')}
+  else if(o.kind==='peel'){a.lockUntil=t+.55;act(a,'roll',.55);a.dx=0;a.dy=0}
+  else chaosHurt(w,a,2+o.p)
+  return false
+ })
+}
+function chaosWeapon(w,a,k,dt){
+ const m=a.mods
+ if(!m||!(k.fire||k.tap)||a.gunAt>w.time+1e-8)return false
+ const id=a.weapon
+ if(!id||m[9])return false
+ const p=m[id],angle=Math.atan2(k.y+8-a.y,k.x-a.x)
+ a.dir=Math.cos(angle)<0?-1:1
+ a.gunAt=id===16?Math.max(w.time-.01,a.gunAt||0)+.02:w.time+(id===17?2:.52)
+ act(a,'throw',.13)
+ if(id===16){
+  if(w.shots.length>=175)return true
+  w.shots.push({a,x:a.x,y:a.y,vx:Math.cos(angle),vy:Math.sin(angle),age:0,at:w.time,i:4,eventShot:true})
+  w.sound?.('throw4',.23);return true
+ }
+ const x=Math.max(21,Math.min(459,k.x)),y=Math.max(83,Math.min(257,k.y+8))
+ a.cast={id,x,y,at:w.time}
+ w.sound?.(id===17?'floorSplit':'strike')
+ if(id===17)for(let i=0;i<24&&w.chaos.objects.length<100;i++)w.chaos.objects.push({id,kind:'peel',x:30+Math.random()*420,y:90+Math.random()*158,at:w.time,end:w.time+7,target:-1})
+ for(const b of w.actors){
+  if(!b.hp||b===a||!canHit(w,a,b)||b.keeper)continue
+  if(id===15?dist(a,b)>58:dist({x,y},b)>(id===20?95:id===17?80:30))continue
+  if(id===15){const h=Math.atan2(b.y-a.y,b.x-a.x);for(let i=0;i<100;i++)move(w,b,5*Math.cos(h),5*Math.sin(h))}
+  if(id===18)b.erased=w.time+1.7
+  if(id===19){b.x=b.previous?.x??b.past?.x??b.home[0];b.y=b.previous?.y??b.past?.y??b.home[1];b.lockUntil=w.time+.5}
+  if(id===20)b.lockUntil=w.time+1+p*.3
+  if(id<=17)chaosHurt(w,b,12+p*4)
+ }
+ return true
+}
 </script><script>// Coordinates refer to feet on the ground. Props block walking and throws.
 const market={name:'햇살 장터',theme:0,description:'넓은 광장과 통 사이로 빠르게 이동하세요.',
  props:[[55,119],[74,124],[405,124],[424,119],[201,112],[279,112],[111,225],[369,218],[141,177,'tree'],[339,177,'tree']],
@@ -2024,7 +2171,7 @@ function terrain(s,a){
  return ''
 }
 function concealed(s,a){return a.hp>0&&s.time>=a.reveal&&!!terrain(s,a)}
-function visibleTo(s,a,b){return !concealed(s,b)||dist(a,b)<23}
+function visibleTo(s,a,b){return !b.mods?.[13]&&!b.erased&&!concealed(s,b)||dist(a,b)<23}
 function obstacle(map,x,y,walking=false){
  return map.props.find(([u,v,kind])=>{
   let tree=kind==='tree',rx=(tree?8:10)+(walking?5:1),ry=(tree?9:8)+(walking?3:0)
@@ -2080,6 +2227,7 @@ function applyBoost(v,boost,action){
 }
 function canHit(s,a,b){return a!==b&&(enemy(a,b)||!!s.friendly)}
 function frozen(s,a){
+ if(a.mods?.[3])return true
  if(a.seraph||a.boost?.immune)return false
  return s.players?s.players.some(v=>v&&canHit(s,v.p,a)&&powerActive(v,4)):a!==s.p&&powerActive(s,4)
 }
@@ -2097,6 +2245,7 @@ function start(){return scene({training:[0,0,0,0],load:menu.map((_,i)=>i),ranks:
 function scene(s,level,rule=0,mapIndex=0,bossIndex=0){
  if(level>=0&&rule===4&&bossIndex===5&&!clearedLumen(s))return s
  if(level>=0&&rule===4&&bossIndex===6&&!s.breathClear)return s
+ delete s.chaos
  let town=level<0,p=actor(0,240,town?218:202)
  if(town)s.bag=stock.map((base,i)=>base+s.purchased[i])
  if(s.p?.boost)bindBoost(p,s.p.boost)
@@ -2192,6 +2341,8 @@ function move(s,a,x,y){
  }
 }
 function fire(s,a,i,x,y){
+ if(s.chaos&&s.shots.length>=175)return false
+ if(a.mods?.[9])i=4
  if(s.rule===4&&s.bossIndex===6)return false
  if(openingKeeper(s)||sunBoss(s)||lastStand(s))return false
  let d=Math.hypot(x-a.x,y-a.y)
@@ -2207,6 +2358,7 @@ function fire(s,a,i,x,y){
  s.sound?.(keeperRaid(s)?'lightBolt':'throw'+i,a.id?.22:.82)
  for(let angle of (v&&powerActive(v,5)?[-.17,0,.17]:[0])){
   const h=Math.atan2(y-a.y,x-a.x)+angle
+  if(a.mods?.[12])s.shots.push({a,age:0,at:s.time,x:a.x+18,y:a.y,i,vx:Math.cos(h),vy:Math.sin(h),eventShot:true})
   s.shots.push({a,age:0,at:s.time,x:a.x,y:a.y,i,vx:Math.cos(h),vy:Math.sin(h)})
  }
  return true
@@ -2224,7 +2376,7 @@ function burst(s,b,r){
   if(!a.sleeping){keeperMiss(s,a);continue}
   if(b.at!=null&&b.at<=a.sleepAt)continue
  }
- if(a.boost?.immune||victim&&powerActive(victim,1))continue
+ if(a.mods?.[4]||a.mods?.[11]||a.erased>s.time||a.boost?.immune||victim&&powerActive(victim,1))continue
  if(b.boss&&s.time<a.raidGuard)continue
  if(b.boss)a.raidGuard=s.time+.24
  if(a.boss&&a.clock<a.changeUntil)continue
@@ -2251,7 +2403,8 @@ function burst(s,b,r){
 function projectiles(s,dt){
  s.shots=s.shots.filter(b=>{
  if(b.boss&&b.a.clock<b.a.changeUntil)return false
- if(frozen(s,b.a))return true
+ if(b.a.mods?.[5]){const angle=Math.atan2(165+42*Math.cos(s.time)-b.y,240+100*Math.sin(s.time)-b.x)+.94;b.vx=Math.cos(angle);b.vy=Math.sin(angle)}
+ if(s.chaos?.list.some(e=>e.id===3)||frozen(s,b.a))return true
  const owner=playerState(s,b.a)
  let v=dt*(b.speed??((keeperRaid(s)?455:speedOf(b.i))*(b.boss?.62:owner?1+.1*owner.training[3]:1)))
  b.age=(b.age||0)+dt
@@ -2308,6 +2461,7 @@ function tick(s,k,dt,elapsed=dt){
  }
  const p=s.p
  if(!town&&!s.players&&(s.seraphClear||s.rule===4&&s.bossIndex===6))blinkStep(s,k)
+ if(s.chaos)chaosTick(s,dt)
  if(s.rule===2&&s.time>=hill.limit-1e-8)s.time=hill.limit
  if(!town&&!keeperRaid(s)&&s.rule!==3&&(s.supply-=dt)<=0){
  s.supply=4
@@ -2326,13 +2480,15 @@ function tick(s,k,dt,elapsed=dt){
  if(s.rule===2&&(a.revive-=elapsed)<=0){if(!a.id)s.sound?.('revive');let score=a.score;Object.assign(a,actor(a.id,...a.home),{defeatedBy:null,hp:human?hpMax(human):100,score,gear:a.gear,rank:a.rank})}
  continue
  }
- if(frozen(s,a))continue
+ if(frozen(s,a)||a.lockUntil>s.time||a.erased>s.time||a.mods?.[14]||a.mods?.[11])continue
+ if(s.chaos&&!a.boss&&(!a.past||s.time-a.past.at>=2)){a.previous=a.past;a.past={at:s.time,x:a.x,y:a.y}}
  if(human&&keeperRaid(s)&&(human.input||k).eat)drinkLight(human,a)
  a.action-=dt;if(!a.seraph)a.cd-=dt;a.slow-=dt;a.dodge-=dt
  if(a.pose==='roll'&&a.action>0){move(s,a,a.dx*dt*165,a.dy*dt*165);continue}
  if(a.action<=0)a.pose='idle'
  if(a.boss){bossTick(s,a,dt);continue}
  const input=human?.input||k
+ if(a.mods&&human)chaosWeapon(s,a,input,dt)
  let x=+!!input.d-!!input.a,y=+!!input.s-!!input.w,speed=62
  if(human&&(input.mx||input.my)){x=input.mx;y=input.my}
  if(!human){
@@ -2347,7 +2503,7 @@ function tick(s,k,dt,elapsed=dt){
  let j=s.rule===3?4:Math.floor(Math.random()*menu.length),t=dist(a,target)/speedOf(j)*lead
  fire(s,a,j,target.x+target.vx*t+(Math.random()*2-1)*error,target.y+target.vy*t+(Math.random()*2-1)*error)}
  }else{
- const s=human,k=input,p=a,i=s.rule===3||keeperRaid(s)?4:s.load[s.slot]
+ const s=human,k=input,p=a,i=a.mods?.[9]||s.rule===3||keeperRaid(s)?4:s.load[s.slot]
  if(k.art){activateArt(s,k.art-1);k.art=0}
  if(x||y)s.target=null
  if(s.target&&dist(p,s.target)<1)s.target=null
@@ -2359,10 +2515,10 @@ function tick(s,k,dt,elapsed=dt){
  if(a.action<=0||keeperRaid(s)&&k.roll&&a.pose==='throw'){
  if(k.roll&&a.dodge<=0){let d=Math.hypot(x,y)||1;a.dx=x||y?x/d:a.dir;a.dy=y/d;a.dodge=keeperRaid(s)?.74:1.25;s.sound?.('roll');act(a,'roll',.32);continue}
  if(!town&&!keeperRaid(s)&&s.rule!==3&&k.eat&&s.bag[i]&&a.hp<hpMax(s)){if(a.hp<=10)a.clutch=true;s.bag[i]--;a.hp=Math.min(hpMax(s),a.hp+menu[i][3]);a.snack=i;s.sound?.('eat');act(a,'eat',.85);s.fx.push({x:a.x,y:a.y-23,text:'+'+menu[i][3],life:.55})}
- else if(!town&&(k.fire||k.tap)&&s.time>=s.ready[i]&&(keeperRaid(s)||s.rule===3||s.bag[i])){
+ else if(!town&&(k.fire||k.tap)&&(!a.mods||a.mods[9]||!a.weapon)&&s.time>=s.ready[i]&&(a.mods?.[9]||keeperRaid(s)||s.rule===3||s.bag[i])){
   const keeper=keeperRaid(s)&&s.actors.find(q=>q.keeper)
   if(!keeper?.sleeping||k.tap||s.time-keeper.sleepAt>1.15){
-   if(fire(s,a,i,k.x,k.y+8)&&s.rule!==3&&!keeper)s.bag[i]--
+   if(fire(s,a,i,k.x,k.y+8)&&!a.mods?.[9]&&s.rule!==3&&!keeper)s.bag[i]--
   }
  }
  }}
@@ -2395,7 +2551,7 @@ function tick(s,k,dt,elapsed=dt){
   const boss=s.actors.find(a=>a.boss)
   if(boss.clock<boss.changeUntil)s.shots=s.shots.filter(b=>!b.boss)
   if(solar&&!frozen(s,solar))sunAttacks(s,solar,dt)
-  if(boss.seraph)seraphHazards(s,boss,dt);else if(boss.keeper)keeperHazards(s,dt);else fallingFruit(s,dt)
+  if(!boss.mods?.[3]){if(boss.seraph)seraphHazards(s,boss,dt);else if(boss.keeper)keeperHazards(s,dt);else fallingFruit(s,dt)}
   if(boss.breath&&boss.phase===4&&boss.clock>=60&&s.actors.some(a=>!a.boss&&!a.gone&&a.hp)){
    boss.will=0
    beginBreathScene(s,boss,5)
@@ -8027,6 +8183,7 @@ function lobbyMove(a,m){
  if(a.pose!=='idle')applyGesture(a,-1)
 }
 function readRoom(m){
+ if(m.t==='bulletin'){chaosNotice(m.text);return}
  if(m.t==='panel'){panelReply(m.boost,m.message);return}
  if(m.t==='notice'){toast(m.message);return}
  if(m.t==='chat'){remoteChat(m.name,m.text);return}
@@ -8072,7 +8229,7 @@ function readRoom(m){
  if(!net.first&&!m.result)net.smooth={start:performance.now(),coords:actors.map((a,i)=>{
   const from=old[i];return from&&dist(from,a)<26?[from.x,from.y,a.x,a.y]:null
  })}
- Object.assign(s,{hazards:m.hazards||[],time,actors,p,shots,fx,drops,marks,bag,stamina,cooldown,skillReady,skill,effectStart,effectEnd,cash:net.base+m.coins})
+ Object.assign(s,{chaos:m.chaos,hazards:m.hazards||[],time,actors,p,shots,fx,drops,marks,bag,stamina,cooldown,skillReady,skill,effectStart,effectEnd,cash:net.base+m.coins})
  for(const [n,gain] of m.events)s.sound(n,gain)
  if(net.first){net.first=false;render();if(!keeperRaid(s))toast(modes[s.rule]+' · '+(s.rule===1||s.rule>=5?(p.team?'빨강 팀':'파랑 팀')+' · ':'')+'아군 사격 '+(net.ff?'켬':'끔'))}
  if(m.result){
@@ -8371,7 +8528,7 @@ function render(){
    if(faded)g.globalAlpha=.48
    g.drawImage(s.map.theme===1?appleArt:treeArt,a.x-30,a.y-60,60,65)
    g.globalAlpha=1
-  }else paintTitleActor(a)
+  }else if(s.chaos&&a.mods&&!a.boss)chaosActor(a);else paintTitleActor(a)
  }
  for(let b of s.shots){
  if(keeperRaid(s)){
@@ -8404,6 +8561,7 @@ function render(){
  else if(keeper?.descent)drawDescent(keeper.descent)
  else if(keeper)keeperMoment(keeper)
  deathAuras()
+ if(s.chaos&&m==="play")chaosPaint()
  el('accountBtn').hidden=m!=='town'
  el('replay').hidden=m!=='town';el('networkMenu').hidden=m!=='town'
  let status=(s.rule===4?(keeper?.breath?'부서진 마지막 복도':s.map.name)+' · 보스 레이드':town?s.map.name:s.map.name+' · '+levels[s.level][0]+' · '+modes[s.rule]+'　'+(s.rule===2?Math.ceil(Math.max(0,hill.limit-s.time))+'초 남음'+(!s.p.hp?' · 부활 '+Math.max(0,s.p.revive).toFixed(1)+'초':''):s.rule===1||s.rule>=5?(net?(s.p.team?'내 팀 빨강 · ':'내 팀 파랑 · '):'')+'파랑 '+s.actors.filter(a=>!a.team&&a.hp).length+' : '+s.actors.filter(a=>a.team&&a.hp).length+' 빨강'+(!s.p.hp?' · 관전':''):'남은 상대 '+s.actors.filter(a=>a!==s.p&&a.hp).length))+'　｜　'+armor[s.gear][0]+(s.p.rank?' +'+s.p.rank:'')+'　<b>● '+s.cash+' 코인</b>'
@@ -9847,4 +10005,166 @@ window.addEventListener('keydown',e=>{
 },true)
 window.addEventListener('keyup',e=>{if(farmUI)delete farmUI.keys[control(e)]})
 window.addEventListener('blur',()=>{if(farmUI)farmUI.keys={}})
+</script><script>function chaosNotice(text){
+ const node=document.createElement('div')
+ node.textContent='📢 '+text
+ node.style.cssText='position:fixed;z-index:9999;top:9%;left:50%;transform:translateX(-50%);background:#230e38ed;border:2px solid #ffca64;padding:10px;color:#fff4b6;pointer-events:none;overflow-wrap:anywhere'
+ document.body.append(node);setTimeout(()=>node.remove(),5200)
+}
+function installChaos(){
+ const root=document.createElement('section')
+ root.id='chaosControls'
+ root.innerHTML=`<details><summary>⚡ 애드민 어뷰즈 · 전투 이벤트</summary>
+ <div class="adminFarm"><label>대상<select id="chaosWho"></select></label>
+ <label>초<select id="chaosTime"><option>10</option><option selected>30</option><option>60</option><option>120</option></select></label></div>
+ <div class="adminFarm"><label>강도<input type="range" min="1" max="5" value="4" id="chaosPower"><output>80%</output></label></div>
+ <small>멀티는 인증한 방장 전용 · 무기는 장착 후 조준하고 발사</small>
+ ${chaosNames.map((n,i)=>([0,7,15,21].includes(i)?'<strong>'+({0:'세계 조작',7:'플레이어',15:'전용 무기',21:'특별 이벤트'})[i]+'</strong>':'')+'<button data-event="'+i+'">'+n+'</button>').join('')}
+ <div class="adminFarm"><input id="chaosText" placeholder="전체 공지" maxlength="65"><button data-event="-2">공지</button></div>
+ <button data-event="-1">■ 모든 효과 해제</button></details>`
+ panelBox.prepend(root)
+ const who=el('chaosWho')
+ function refresh(){
+  const old=who.value
+  who.replaceChildren(new Option('전체',-1))
+  for(const a of s.actors)if(!a.boss&&!a.gone)who.add(new Option(a.name||(a===s.p?'나':'봇 '+a.id),a.id))
+  if([...who.options].some(o=>o.value===old))who.value=old
+ }
+ root.querySelector('details').ontoggle=refresh
+ who.onpointerdown=refresh
+ el('chaosPower').oninput=e=>root.querySelector('output').textContent=e.target.value*20+'%'
+ root.onclick=e=>{
+  if(!boostState||!e.target.dataset.event)return
+  const m={t:'chaos',round:net?.round,id:+e.target.dataset.event,target:+who.value,duration:+el('chaosTime').value,power:+el('chaosPower').value,text:el('chaosText').value.trim()}
+  if(net)sendRoom(m)
+  else if(m.id===-2){if(m.text)chaosNotice(m.text)}
+  else systemChat(chaosStart(s,m))
+  if(m.id===-2)el('chaosText').value=''
+  field.focus({preventScroll:true})
+ }
+}
+installChaos()
+function chaosActor(a){
+ const t=s.time,m=a.mods,x=a.x,y=a.y
+ if(a.erased>t){
+  for(let i=0;i<14;i++)label(String(i%2),x+Math.cos(i*4)*11,y-(i*7+t*32)%32,'#73ffd6',5)
+  return
+ }
+ g.save()
+ const jump=m[11]?195*Math.abs(Math.sin(t*2.7)):m[4]?27+9*Math.sin(t*6):0
+ if(jump)oval(x,y,9,3,'#27113077')
+ g.translate(x,y-jump)
+ if(m[11])poly('#ffb136',-4,0,0,13+Math.sin(t*30)*5,4,0)
+ const scale=m[7]?5:m[8]?1/3:1
+ g.scale(scale,scale)
+ if(m[14]){g.translate(0,-Math.abs(Math.sin(t*9))*7);g.rotate(.5*Math.sin(t*13))}
+ if(m[13])g.globalAlpha=a===s.p?.31:.025
+ g.translate(-x,-y)
+ if(m[9]){
+  box(x-5,y-9,10,7,cream);box(x+1,y-13,5,6,cream);box(x+3,y-12,2,2,ink);box(x+1,y-15,4,2,red);box(x+6,y-10,3,2,gold)
+  for(const k of [-3,2])box(x+k,y-2,1,3,gold)
+ }else paintTitleActor(a)
+ if(m[12]){g.globalAlpha=.72;person({...a,x:x+18},t)}
+ g.restore()
+ if(a.lockUntil>t)for(let i=-3;i<=3;i++)abRing(x+i*3,y-8+Math.sin(i)*2,2,1.5,gold,1)
+ const id=[15,16,17,18,19,20].find(i=>m[i])
+ if(id){
+  const c=['#ffcf55','#eeeeff','#fff368','#71ffd7','#afffff','#e87aff'][id-15]
+  abLine(x,y-6,x+a.dir*13,y-11,c,3)
+  if(id===15)oval(x+a.dir*14,y-12,5,5,c)
+  else abGem(x+a.dir*13,y-11,3,5,c)
+  if(a.cast&&t-a.cast.at<.23){abLine(x,y-8,a.cast.x,a.cast.y,c,2);abRing(a.cast.x,a.cast.y,(t-a.cast.at)*(id===17?350:120),9,c,2)}
+ }
+}
+function chaosPortal(id,u){
+ const seal=id===22,c=seal?'#ff80ce':'#67ffce',f=abSat(u/.85),y=seal?126:105-160*(1-abSat(u/1.85))**2
+ box(0,0,480,270,'rgba(15,3,34,'+(.28+.35*abSat(3-u))+')')
+ abGlow(240,90,135,c+'66')
+ for(let k=0;k<2;k++){
+  g.save();g.translate(240,87);g.rotate((k?1:-1)*u*.39)
+  abClock(0,0,(k?67:58)*f,1,u,c);g.restore()
+ }
+ for(let j=0;j<24;j++){
+  const rim=i=>f*(45*Math.sin(Math.PI*i/24)+5*Math.sin(i*13+u*3))
+  for(const d of [-1,1]){
+   const a=240+d*rim(j),b=240+d*rim(j+1),h=j*7
+   poly('#0c071c',240,h,a,h,b,h+7,240,h+7);abLine(a,h,b,h+7,c,1.6)
+  }
+ }
+ if(seal){
+  g.save();g.globalAlpha=abSat(3.1-u)
+  drawSeraph({x:240,y,span:0,interlude:0,phase:4,clock:u})
+  g.restore()
+  for(let j=0;j<6;j++){
+   const h=j*Math.PI/3+.25,d=abSat((u-1-j*.15)*2)
+   for(let i=0;i<24;i++){
+    const r=15+i*8+d*240
+    abRing(240+Math.cos(h)*r,110+Math.sin(h)*r*.7+d*i*6,5,i%2?3:1,gold,1.6)
+   }
+  }
+  for(let i=0;i<22;i++){
+   const v=abSat((u-1.6-i*.049)/1.54)
+   if(v>0&&v<1)chaosMonster(240+Math.sin(i*17)*v*325,111+Math.cos(i*17)*v*197,i%3,1+v*3)
+  }
+  if(u>3)abGem(240,93,12+Math.sin(u*4)*4,29,c)
+ }else{
+  for(let i=0;i<90;i++){
+   const f=abSat((u-i%9*.09)/1.1)
+   label(String(i%2),240+Math.sin(i*9)*(225-194*f),y-28+Math.cos(i*7)*49*f+(1-f)*120,c,5)
+  }
+  g.save();g.translate(240,y+27);g.scale(5,5)
+  person({...s.actors[0],pose:'idle',held:null,x:0,y:0,dir:1},u)
+  poly(gold,-5,-17,-6,-21,-2,-19,0,-23,2,-19,6,-21,5,-17)
+  g.restore()
+  if(u>1.55&&u<3.5)abRing(240,133,(u-1.55)*164,(u-1.55)*63,c,3)
+ }
+ if(u<3.6){
+  box(138,183,204,32,'#140c27ed');box(138,183,204,1,c)
+  label(seal?'봉 인 해 제':'D E V E L O P E R',240,197,c,12)
+  label(seal?'세라피온의 감옥이 무너진다':'관리자가 강림했습니다',240,209,cream,8)
+ }
+}
+function chaosMonster(x,y,i,z){
+ g.save();g.translate(x,y);g.scale(z,z)
+ abGlow(0,0,12,'#dc38ffb0')
+ escapedMasks[i].forEach((row,j)=>[...row].forEach((v,k)=>{if(v!=='.')box(k-4,j-4,1,1,v==='o'?'#ffce64':'#120726')}))
+ g.restore()
+}
+function chaosPaint(){
+ const {list,objects}=s.chaos,t=s.time
+ g.save()
+ for(const e of list){
+  const u=t-e.start,n=e.id
+  if(n===21||n===22)chaosPortal(n,u)
+  if(n===0){box(0,0,480,270,'#a4002555');abGlow(240,49,61,'#ff3516ff');oval(240,49,27,27,ink)}
+  if(n===2){const h=Math.min(166,32*u);box(0,270-h,480,h,'#309ff483');for(let j=0;j<48;j++)box(j*10,270-h+Math.sin(t*5+j)*2,10,2,'#a6ffff')}
+  if(n===3){box(0,0,480,270,'#88bbff44');abClock(240,132,92,1,0,cream)}
+  if(n===4)for(let i=0;i<32;i++)abGem(i*15,260-(t*43+i*19)%250,2,4,'#b5ffff')
+  if(n===5)for(let i=0;i<25;i++)abRing(240+100*Math.sin(t)+Math.sin(i+t*9)*4,165+42*Math.cos(t)-i*3,7+i,5,'#edffffad',1)
+  if(n===26)for(let i=0;i<58;i++){const y=(i*53+t*70)%270;box(0,y,480,2,i%2?'#ff005633':'#00ffb433');label('01001101',i*97%480,y,'#52ffc9',6)}
+  if(n===23||n===24){
+   const j=n===24?3:Math.min(6,Math.floor(u*7/(e.end-e.start)))
+   if(j<3)giant(240,112,j,t,true)
+   else if(j===3)drawKeeper(240,112,t)
+   else if(j===4)drawApprentice(240,112,t,false)
+   else if(j===5)awakened(240,112,t,3)
+   else drawSeraph({x:240,y:112,span:0,interlude:0,phase:4,clock:t})
+   label(bosses[j][0],240,42,gold,9)
+  }
+ }
+ for(const o of objects){
+  const {x,y,kind}=o,u=t-o.at
+  if(kind==='fall'){
+   abRing(x,y,o.id===25?11:22,6,'#ff6045',1.5)
+   if(o.id===25)food(x,y-170*(1-u),o.food)
+   else{const h=y-190*(1-u);poly('#ffd474',x-8,h,x,h-42,x+8,h);oval(x,h,9,9,'#fc562c')}
+  }else if(kind==='beast')chaosMonster(x,y,o.face,2)
+  else if(kind==='coin')food(x,y-Math.max(0,.7-u)*240,10)
+  else if(kind==='peel')poly(gold,x-6,y,x,y-6,x+6,y,x,y-2)
+  else{abGlow(x,y,10,'#fb57aabb');abGem(x,y,3,5,cream)}
+ }
+ const e=list.at(-1)
+ if(e)label(chaosNames[e.id]+' · '+Math.max(0,Math.ceil(e.end-t))+'초'+(list.length>1?'  +'+(list.length-1):''),240,262,'#a4ffde',8)
+ g.restore()
+}
 </script></html>
