@@ -2307,7 +2307,7 @@ function tick(s,k,dt,elapsed=dt){
   return
  }
  const p=s.p
- if(s.rule===4&&s.bossIndex===6)blinkStep(s,k)
+ if(!town&&!s.players&&(s.seraphClear||s.rule===4&&s.bossIndex===6))blinkStep(s,k)
  if(s.rule===2&&s.time>=hill.limit-1e-8)s.time=hill.limit
  if(!town&&!keeperRaid(s)&&s.rule!==3&&(s.supply-=dt)<=0){
  s.supply=4
@@ -5903,7 +5903,9 @@ function seraphInterlude(s,b,dt){
  b.interlude=Math.max(0,b.interlude-dt)
  const cue=(t,sound)=>{if(last<t&&b.span-b.interlude>=t)s.sound?.(sound,.84)}
  if(b.finale){
-  cue(.34,'glass');cue(1.36,'chime')
+  cue(.42,'glass');cue(1,'shaft');cue(4.1,'clockBell')
+  cue(7,'floorSplit');cue(8.6,'glass');cue(11,'shaft')
+  cue(12.6,'blink');cue(13.2,'chime')
   if(!b.interlude){
    b.hp=0;s.mode='win';s.seraphClear=true
    if(!s.preview)s.cash+=reward(s)
@@ -5930,7 +5932,7 @@ function blinkStep(s,k){
 function nextSeal(s,b){
  b.finale=b.phase===4
  if(!b.finale)b.phase++
- Object.assign(b,{span:b.finale?3.55:3.2,clock:0,turn:0,volley:0,focus:0,echo:[],
+ Object.assign(b,{span:b.finale?16:3.2,clock:0,turn:0,volley:0,focus:0,echo:[],
    laserIn:1.38,laserTurn:0,cd:.63,x:240,y:129,vx:0,vy:0,flash:0,cueAt:0,chimeAt:0,lastMove:-1,slow:0})
  b.interlude=b.span
  s.hazards=[];s.fx=[];s.shots=[]
@@ -6467,6 +6469,7 @@ function drawSeraphHazards(s,b){
 function seraphOverlay(s,b){
  const t=b.span-b.interlude,n=b.phase
  function shade(alpha){box(0,0,480,270,'rgba(12,5,25,'+abSat(alpha)+')')}
+ if(b.finale&&!b.interlude){drawAbyss(s,b);shade(.7);return}
  if(!b.interlude){
   box(105,3,270,28,'#190e28f5');box(105,3,270,1,'#f3b761')
   label('세라피온',135,14,cream,9)
@@ -6521,18 +6524,7 @@ function seraphOverlay(s,b){
    if(land>0)abRing(s.p.x,s.p.y,land*43,land*12,'#ffdb7c',2*(1-land))
   }
  }else if(b.finale){
-  drawAbyss(s,b);shade(.36)
-  g.save();g.globalAlpha=1-abSat((t-.52)/1.24);drawSeraph(b);g.restore()
-  for(let i=0;i<108;i++){
-   const u=abSat((t-i%13*.052)/2.5)
-   abGem(240+Math.cos(i*19)*(28+u*89),127+Math.sin(i*19)*35-u*174,1.4,3,i%2?cream:gold)
-  }
-  if(t>1.15){
-   drawKeeper(215,193,t,0,false,'idle')
-   person({...s.p,skin:profile.skin,x:262,y:193,dir:-1,pose:'idle'},t)
-   bubble({x:215},'들리니? 장터의 종이 다시 울리고 있어.',145,true,false,1+Math.floor((t-1.15)*15))
-  }
-  shade((t-3)/.55)
+  seraphEnding(s,b,t)
  }else{
   drawAbyss(s,b);shade(.46)
   g.save();g.translate(240,151);g.scale(1.49,1.49);g.translate(-240,-114);drawSeraph(b,true);g.restore()
@@ -6546,6 +6538,78 @@ function seraphOverlay(s,b){
   label(first?'60초 생존 · 루멘의 순간이동 [E]':(n===4?'봉인 완전 해제':'봉인 '+(4-n)+'개 남음')+'   ·   빛의 물약 +1',240,249,'#aafbf7',8)
  }
  g.restore()
+}
+
+// The last seal was a prison inside the guardian.
+const escapedMasks=[
+ ['#.......#','##..#..##','###.#.###','.#######.','..#o#o#..','...###...','..#...#..'],
+ ['.#.....#.','.##...##.','..#####..','.#######.','##oo#oo##','#.#####.#','..#.#.#..','..#...#..'],
+ ['...###...','..#####..','.##ooo##.','.##o#o##.','..#ooo#..','..#####..','.#.#.#.#.','#..#.#..#']
+]
+function seraphEnding(s,b,t){
+ const split=abSat((t-7)/1.9),pull=abSat((t-10.7)/1.84)**2
+ const gate=abSat((t-6.8)/.9)*abSat((13-t)/.56)
+ drawAbyss(s,b);box(0,0,480,270,'rgba(8,3,24,'+(.32+.39*gate)+')')
+ if(gate){
+  abGlow(240,120,122*gate,'#bb46ff99')
+  for(let i=0;i<90;i++){
+   const d=(i*.617-t*.56+20)%1
+   abLine(240+Math.cos(i*17)*d*220,120+Math.sin(i*17)*d*170,240+Math.cos(i*17)*d*196,120+Math.sin(i*17)*d*151,i%2?'#ab66de88':'#68ffff66')
+  }
+  for(let i=0;i<24;i++){
+   const edge=j=>gate*(40*Math.sin(j*Math.PI/24)+7*Math.sin(j*13+t*5))
+   const y=120+(i-12)*14*gate,h=14*gate
+   for(const k of [-1,1]){
+    const x=240+k*edge(i),u=240+k*edge(i+1)
+    poly('#080317',240,y,x,y,u,y+h,240,y+h)
+    abLine(x,y,u,y+h,k<0?'#93ffff':'#fe8ffd',2)
+   }
+  }
+ }
+ if(!split)drawSeraph(b)
+ else if(split<1){
+  const img=paintHi(480,270,()=>drawSeraph(b))
+  for(let y=12;y<218;y+=4){
+   const f=abSat(split*1.55-.55*Math.abs(Math.sin(y*12)))
+   if(f>=1)continue
+   const w=280*(1-f)
+   g.drawImage(img,200,2*y,560,8,240-w/2+Math.sin(y*17)*55*Math.sin(f*Math.PI),y+(116-y)*f,w,4)
+  }
+ }
+ if(t>.42&&t<6){
+  const r=Math.min(1,(t-.42)*4,(6-t)*2)
+  abGlow(240,119,52*r,'#ff86fcdd');abGem(240,119,8*r,17*r,'#240825')
+  for(let i=0;i<18;i++){
+   const u=(t-.6-i*.19)/1.86
+   if(u<0||u>1)continue
+   const a=i*2.4+.42*Math.sin(u*5+i),d=345*u**1.24
+   const x=240+Math.cos(a)*d,y=119+Math.sin(a)*d*.69
+   g.save();g.translate(x,y);g.scale(.65+u*4,.65+u*4)
+   abGlow(0,0,9,'#c339ffc9')
+   escapedMasks[i%3].forEach((row,j)=>[...row].forEach((v,k)=>{
+    if(v!=='.')box(k-4,j-4+(i%3===0&&Math.abs(k-4)>2?Math.round(Math.sin(t*23)):0),1,1,v==='o'?['#ff5a59','#ffdf61','#79ffff'][i%3]:'#13081e')
+   }))
+   g.restore()
+  }
+ }
+ const lx=155+85*pull,ly=205-92*pull
+ if(pull<1){
+  g.save();g.translate(lx,ly);g.rotate(pull*2);g.scale(1-pull,1-pull)
+  drawKeeper(0,0,t,0,false,'idle');g.restore()
+  if(t>8.5)for(let i=-1;i<=1;i++)abLine(240,116+i*12,lx,ly-17+i*5,'#ff89e4aa',1)
+ }
+ person({...s.p,skin:profile.skin,x:318,y:208,dir:-1,pose:'idle',held:null},t)
+ if(t>12.5){
+  const f=abSat((t-12.5)/.7)
+  abGlow(240+78*f,116+76*f,33,'#65ffffcc')
+  abRing(318,208,32*f,8*f,'#92ffff',1)
+  if(f===1)label('루멘의 유산  ·  순간이동 [E]',240,241,'#bcffff',11)
+ }
+ const say=(start,msg,lumen=false)=>bubble({x:lumen?lx:240},msg,lumen?150:59,true,!lumen,1+Math.floor((t-start)*15),lumen?'루 멘':'세라피온')
+ if(t>1&&t<4)say(1,'내 몸에 가둔 괴물들이… 풀려났구나.')
+ if(t>=4&&t<7.6)say(4,'조심해. 저들보다 더 끔찍한 놈이… 시간 자체를 먹어 치운다.')
+ if(t>=8.9&&t<11.5)say(8.9,'나까지…! 그래도 내 힘은 네게 남아.',true)
+ if(t>15)box(0,0,480,270,'rgba(0,0,0,'+abSat(t-15)+')')
 }
 </script><script>// A short, replayable title sequence in stage coordinates.
 function skyStage(){
@@ -8357,7 +8421,21 @@ function render(){
  const locked=keeper&&(sunCut(s)||!!openingKeeper(s)||!s.p.vials||!s.p.hp||s.p.hp>=hpMax(s))
  let key=[m,s.bossIndex,keeper?.phase,keeper?.sun?.stage,s.p.vials,keeper?.guard,locked,!!s.job,s.verdict,...s.ranks,s.level,s.gear,s.slot,...s.load,...s.bag,s.cash].join()
  const emoteButton=document.querySelector('button[onclick="emotes()"]')
- if(emoteButton)emoteButton.hidden=!!keeper?.seraph
+ if(emoteButton){
+  const legacy=!net&&m==='play'&&s.seraphClear&&!keeper?.seraph
+  let btn=el('legacyBlink')
+  if(!btn){
+   btn=document.createElement('button');btn.id='legacyBlink'
+   btn.onclick=()=>{if(!net&&s.mode==='play'&&s.seraphClear)keys.blink=true}
+   emoteButton.after(btn)
+  }
+  emoteButton.hidden=!!keeper?.seraph||!!legacy;btn.hidden=!legacy
+  if(legacy){
+   const wait=(s.p.blinkReady||0)-s.time
+   btn.textContent=wait>0?wait.toFixed(1)+'초':'순간이동 E'
+   if(s.p.blackUntil>s.time){g.save();g.globalAlpha=Math.min(1,(s.p.blackUntil-s.time)/.065);box(0,0,480,270,'black');g.restore()}
+  }
+ }
  if(key===prev){if(m==='forge')drawForge();return}
  prev=key
  document.querySelectorAll(".townOnly").forEach(b=>b.hidden=m!=="town"||!!net)
@@ -8408,7 +8486,7 @@ function render(){
   if(m!=='pause'){
    title=m==='win'?'세라피온 생존 성공':'시간이 멈췄습니다'
    close='포털 앞으로'
-   body='<p>'+keeper.phase+'페이즈 · '+Math.floor(s.time)+'초 · '+(m==='win'?(s.preview?'체험 완료':'보상 300 코인'):'남은 시간 '+Math.ceil(sealSeconds*(5-keeper.phase)-keeper.clock)+'초')+'</p><button onclick="returnDoor(true)">다시 도전</button>'
+   body='<p>'+keeper.phase+'페이즈 · '+Math.floor(s.time)+'초 · '+(m==='win'?(s.preview?'체험 완료':'보상 300 코인 · 루멘의 순간이동 계승 (싱글 전투 E)'):'남은 시간 '+Math.ceil(sealSeconds*(5-keeper.phase)-keeper.clock)+'초')+'</p><button onclick="returnDoor(true)">다시 도전</button>'
   }else body='<button onclick="returnDoor(false)">전투 포기 · 포털 앞으로</button>'
  }
  if(m==='win'&&s.raidLoot)body+='<p class="dropNote">'+s.raidLoot+'</p>'+(net?'':'<button onclick="resume();openEstate()">집에서 확인</button>')
@@ -8509,7 +8587,7 @@ const movement=['w','a','s','d']
 window.addEventListener('keydown',e=>{
  if(dialog.open||e.target.id==='chatInput'||e.target.id==='firstName')return
  if(e.metaKey||e.ctrlKey||e.altKey)return
- if(e.code==='KeyE'&&s.mode==='play'&&s.rule===4&&s.bossIndex===6){e.preventDefault();if(!e.repeat)keys.blink=true;return}
+ if(e.code==='KeyE'&&s.mode==='play'&&!net&&(s.seraphClear||s.rule===4&&s.bossIndex===6)){e.preventDefault();if(!e.repeat)keys.blink=true;return}
  if(['KeyQ','KeyF','KeyG'].includes(e.code)&&!e.repeat){cast(['KeyQ','KeyF','KeyG'].indexOf(e.code));return}
  if(e.code==='KeyE'&&!e.repeat){e.preventDefault();emotes();return}
  if(e.target===el('volume')&&e.key.startsWith('Arrow'))return
