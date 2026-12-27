@@ -651,7 +651,7 @@ function artVictim(s,p,a){
  return !(target&&powerActive(target,1))
 }
 function artImpact(s,p,a,damage,push,slow){
- if(a.seraph){if(damage)seraphHit(s,a,damage);if(slow)a.slow=slow;return}
+ if(a.seraph)return
  const d=dist(p,a)||1
  if(damage){
   if(!a.keeper)damage+=p.boost?.power||0
@@ -1959,6 +1959,7 @@ function awardEstate(v,rng=Math.random){
  const i=v.bossIndex,h=estate(v),a=h.loot[i]
  const material=1+Number(rng()<.25),shine=++a.miss>=10||rng()<.10
  const wood=shine&&a.star?5:2
+ if(a.savedWins){a.wins=a.savedWins;delete a.savedWins}
  const first=!a.wins++
  a.material+=material;h.wood+=wood
  v.raidLoot=[first?relics[i][0]:'','목재 +'+wood,relics[i][1]+' +'+material,shine?(a.star?'중복 별빛 → 목재 포함':'★ 별빛 마감 획득'):''].filter(Boolean).join('　')
@@ -1974,6 +1975,33 @@ function sampleEstate(v){
  const h=estate(v)
  v.cash=300;h.houses=cottages.map((_,i)=>i)
  previewDecor(h)
+}
+
+// Legacy saves can carry a raid unlock from before the trophy ledger existed.
+function bossWins(v,i){
+ return v.estate?.loot[i]?.wins||Number(!!(i===3&&clearedLumen(v)||i===5&&v.breathClear||i===6&&v.seraphClear))
+}
+function setBossClear(v,i,won){
+ if(!Number.isInteger(i)||!bosses[i]||typeof won!=='boolean')return
+ const row=estate(v).loot[i]
+ if(won){
+  row.wins=Math.max(1,row.wins,row.savedWins||0)
+  delete row.savedWins
+ }else{
+  if(row.wins)row.savedWins=row.wins
+  row.wins=0
+ }
+ if(i===3){
+  const a=ensureArts(v)
+  if(won)awardKeeper(v)
+  else{
+   a.known[4]=false
+   for(const slot of [1,2])if(a.equip[slot]===4)a.equip[slot]=a.equip[3-slot]===0?1:0
+  }
+ }
+ if(i===5)v.breathClear=won
+ if(i===6)v.seraphClear=won
+ return bosses[i][0]+' · '+(won?'승리한 적 있음':'승리 기록 없음')
 }
 </script><script>// Coordinates refer to feet on the ground. Props block walking and throws.
 const market={name:'햇살 장터',theme:0,description:'넓은 광장과 통 사이로 빠르게 이동하세요.',
@@ -2052,7 +2080,7 @@ function applyBoost(v,boost,action){
 }
 function canHit(s,a,b){return a!==b&&(enemy(a,b)||!!s.friendly)}
 function frozen(s,a){
- if(a.boost?.immune)return false
+ if(a.seraph||a.boost?.immune)return false
  return s.players?s.players.some(v=>v&&canHit(s,v.p,a)&&powerActive(v,4)):a!==s.p&&powerActive(s,4)
 }
 function assign(s,i){
@@ -2164,6 +2192,7 @@ function move(s,a,x,y){
  }
 }
 function fire(s,a,i,x,y){
+ if(s.rule===4&&s.bossIndex===6)return false
  if(openingKeeper(s)||sunBoss(s)||lastStand(s))return false
  let d=Math.hypot(x-a.x,y-a.y)
  if(!d)return false
@@ -2190,7 +2219,7 @@ function burst(s,b,r){
  if(!canHit(s,b.a,a)||!a.hp||a.pose==='roll'||(a.boss?Math.hypot(a.x-b.x,a.y-6-b.y):dist(a,b))>r||blocked(s.map,b,a))continue
  const victim=playerState(s,a),attacker=playerState(s,b.a)
  if(a.keeper){
-  if(a.seraph){seraphHit(s,a,4+(b.a.boost?.power||0));continue}
+  if(a.seraph)continue
   if(a.breath){spendWill(s,a,1);continue}
   if(!a.sleeping){keeperMiss(s,a);continue}
   if(b.at!=null&&b.at<=a.sleepAt)continue
@@ -2272,11 +2301,13 @@ function tick(s,k,dt,elapsed=dt){
  const prologue=openingKeeper(s)
  if(!prologue?.interlude)s.time+=elapsed
  if(prologue){
+  k.blink=false
   keeperOpening(s,prologue,dt)
   k.tap=k.roll=k.eat=k.art=0
   return
  }
  const p=s.p
+ if(s.rule===4&&s.bossIndex===6)blinkStep(s,k)
  if(s.rule===2&&s.time>=hill.limit-1e-8)s.time=hill.limit
  if(!town&&!keeperRaid(s)&&s.rule!==3&&(s.supply-=dt)<=0){
  s.supply=4
@@ -5839,10 +5870,10 @@ function townArt(s,guest){
 const abyssHall={name:'시간의 회랑',props:[],water:[],bushes:[]}
 const seraphPhases=[
  null,
- ['삼중 봉인','루멘이 지키던 문을 네가 열었구나.',0.86,.94,112],
- ['깨어난 날개','첫 번째 사슬이 끊겼다. 네 발걸음이 보이는군.',0.74,.83,133],
- ['거꾸로 흐르는 모래','두 번째 봉인도 끝이군. 지나간 순간을 되돌려 주마.',0.68,.74,151],
- ['완전 해방','마지막 봉인이 풀렸다. 이제 네 시간도 내 것이다.',0.51,.64,172]
+ ['삼중 봉인','루멘이 지키던 문을 네가 열었구나.',0.93,1.00,106],
+ ['깨어난 날개','첫 번째 사슬이 끊겼다. 네 발걸음이 보이는군.',0.80,.89,126],
+ ['거꾸로 흐르는 모래','두 번째 봉인도 끝이군. 지나간 순간을 되돌려 주마.',0.73,.80,143],
+ ['완전 해방','마지막 봉인이 풀렸다. 이제 네 시간도 내 것이다.',0.55,.70,163]
 ]
 const seraphOrders=[null,
  [0,9,1,10,2,11,3,12],
@@ -5864,7 +5895,7 @@ function enterSeraph(s){
 }
 function initSeraph(s,b,p){
  Object.assign(b,{seraph:true,guard:false,intro:overtureEnd,interlude:7.1,span:7.1,
-  x:240,y:129,cd:.52,flash:0,echo:[],focus:0,pause:0,aid:6.5,volley:0})
+  x:240,y:129,cd:.52,flash:0,echo:[],focus:0,volley:0})
  p.y=218;p.karma=0;p.vials=startingVials
 }
 function seraphInterlude(s,b,dt){
@@ -5883,16 +5914,23 @@ function seraphInterlude(s,b,dt){
   cue(.6,'clockBell');cue(1.54,'floorSplit');cue(2.18,'shaft');cue(4.07,'thump');cue(4.42,'chime')
  }else{cue(.72,'glass');cue(1.04,'phase')}
 }
-function seraphHit(s,b,damage){
- if(b.interlude||b.finale||!b.hp||!s.p.hp)return
- const threshold=b.maxHp*(4-b.phase)/4
- b.hp=Math.max(threshold,b.hp-damage)
- b.flash=.07
- if(b.clock>=(b.chimeAt||0)){s.sound?.('hit',.32);b.chimeAt=b.clock+.15}
- if(b.hp>threshold)return
+const sealSeconds=15
+function blinkStep(s,k){
+ const p=s.p
+ const dx=k.mx||(+!!k.d-!!k.a),dy=k.my||(+!!k.s-!!k.w),length=Math.hypot(dx,dy)
+ if(length>.01){p.lookX=dx/length;p.lookY=dy/length}
+ if(!k.blink)return
+ k.blink=false
+ if(!p.hp||s.time+1e-8<(p.blinkReady||0))return
+ p.blinkReady=s.time+1.5;p.blackUntil=s.time+.155
+ p.pose='idle';p.action=0;p.contact=0;s.target=null
+ move(s,p,46*(p.lookX??p.dir),46*(p.lookY??0))
+ s.sound?.('blink')
+}
+function nextSeal(s,b){
  b.finale=b.phase===4
  if(!b.finale)b.phase++
- Object.assign(b,{span:b.finale?3.55:3.2,clock:0,turn:0,volley:0,focus:0,echo:[],pause:0,aid:6.5,
+ Object.assign(b,{span:b.finale?3.55:3.2,clock:0,turn:0,volley:0,focus:0,echo:[],
    laserIn:1.38,laserTurn:0,cd:.63,x:240,y:129,vx:0,vy:0,flash:0,cueAt:0,chimeAt:0,lastMove:-1,slow:0})
  b.interlude=b.span
  s.hazards=[];s.fx=[];s.shots=[]
@@ -6038,14 +6076,10 @@ function seraphCast(s,b,k){
 function seraphTick(s,b,dt){
  if(b.interlude)return
  b.flash=Math.max(0,b.flash-dt)
- if(b.pause>0){b.pause=Math.max(0,b.pause-dt);return}
- if(b.phase===4&&(b.aid-=dt)<=0){
-  b.pause=1.45;b.aid=12;s.sound?.('chime');return
- }
- dt*=b.slow>0?.64:1
  b.clock+=dt
+ if(b.clock>=sealSeconds-1e-8){nextSeal(s,b);return}
  const t=b.clock,n=b.phase,old=b.x
- b.x=240+Math.sin(t*(.47+.105*n))*(29+14*n)
+ b.x=240+Math.sin(t*(.47+.105*n))*(n===4?85:6*n)
  b.y=129+Math.sin(t*.91)*(4+n*2)
  b.vx=(b.x-old)/dt
  if(!b.echo.length||t-b.echo.at(-1).t>.1){
@@ -6059,7 +6093,7 @@ function seraphTick(s,b,dt){
    const [x,y,u,v]=lensPath(s.p.x,s.p.y,.46+turn*1.17+i*Math.PI/count)
    s.hazards.push({kind:'ray',x,y,u,v,r:3,notice,delay:notice,age:0,life:.22,aimed:true})
   }
-  b.laserTurn=turn+1;b.laserIn=[0,2.65,2.23,1.87,1.55][n]
+  b.laserTurn=turn+1;b.laserIn=[0,2.85,2.40,2.02,1.67][n]
   s.sound?.('sight',.45)
  }
  if((b.cd-=dt)<=0){
@@ -6070,9 +6104,9 @@ function seraphTick(s,b,dt){
 function seraphHazards(s,b,dt){
  if(b.interlude)return
  karmaStep(s,s.p,dt)
- if(b.pause>0||frozen(s,b)){s.p.contact=0;return}
+ if(s.time<s.p.blackUntil){s.p.contact=0;return}
  const realDt=dt
- if(b.slow>0)dt*=.64
+
  const p=s.p
  let cue=false,touch=false
  s.hazards=s.hazards.filter(h=>{
@@ -6336,26 +6370,23 @@ function seraphRegalia(t,n,b){
  box(0,2+Math.floor(t*11)%4,1,1,'#fffddf')
  if(b.flash>0)abGem(0,2,5,7,'#fffde1')
 }
-function abChain(j,t,breaking){
- g.save();g.rotate((j-1)*.53)
- for(let side of [-1,1]){
-  abLine(0,0,75*side,0,'#44182f',breaking?0.01:2)
-  for(let i=0;i<15;i++){
-   let x=(i*5+2.5)*side,y=0
-   if(breaking){x+=side*breaking*(29+i*4);y+=Math.sin(i*17)*breaking*26+26*breaking**2}
-   g.save();g.translate(x,y);g.rotate(breaking*(i+2))
-   if(i%2===0){
-    abRing(0,0,3.8,2.3,'#301431',2.4)
-    abRing(0,0,3.8,2.3,'#e4953c',1.2)
-    box(-1,-2,3,.76,cream)
-   }else{
-    box(-4,-1,9,2.7,'#4b1e41');box(-4,-1,8,1.4,'#f7cd71')
-   }
-   if(i===14){abGem(2*side,0,5,6,'#f2a643');abGem(2*side,0,3,4,'#552342');abGem(2*side,0,1.7,2.8,'#fb9bfc')}
+function abChain(j,t,breaking,b,cinema){
+ for(const side of [-1,1]){
+  const dy=[65,130,201][j]-(b.y-15+1.55*Math.sin(t*3)),dx=side*(cinema?153:228)+240-b.x
+  const len=Math.hypot(dx,dy),count=Math.floor(len/6)
+  g.save();g.rotate(Math.atan2(dy,dx))
+  for(let k=0;k<count;k++){
+   const f=k/count,drop=breaking*(1-f)
+   const x=len*f+drop*42,y=side*(drop*drop*85+drop*Math.sin(k*17)*18)
+   g.save();g.translate(x,y);g.rotate(drop*k)
+   if(k%2){abRing(0,0,4,2.4,'#311432',2.6);abRing(0,0,4,2.4,'#f4af55',1.3)}
+   else{box(-4,-1,9,3,'#542644');box(-4,-1,8,1.5,'#ffe696')}
    g.restore()
   }
+  abGem(len,0,10,11,'#251632');abGem(len,0,8,9,'#c37a38');abGem(len,0,6,7,'#442348')
+  abRing(len,0,4,4,'#ffda82',2);abGem(len,0,2,3,'#fff1b2')
+  g.restore()
  }
- g.restore()
 }
 function drawSeraph(b,cinema=false){
  const run=b.span-b.interlude,t=b.clock+run,n=b.phase
@@ -6363,7 +6394,7 @@ function drawSeraph(b,cinema=false){
  const breaking=b.interlude&&!b.finale&&n>1
  const live=breaking&&run<.73?n-1:n
  g.save();g.translate(b.x,b.y-15+1.55*Math.sin(t*3))
- oval(0,25,31,6,'#170d2382');abGlow(0,-6,70,shimmer+'52')
+ oval(0,49-4*Math.sin(t*3),31,6,'#170d2382');abGlow(0,-6,70,shimmer+'52')
  abGlow(0,-15,45,'#592992b3')
  oval(0,-15,31,31,'#2c143cce')
  abRing(0,-15,33,33,'#642c4b',3)
@@ -6379,8 +6410,8 @@ function drawSeraph(b,cinema=false){
  if(n>=3)abClock(0,-15,38,1,-t*.68,shimmer)
  for(let side of [-1,1])for(let j=2;j>=0;j--)abWing(j,side,t,live,b.clock<b.focusUntil&&b.focus===side)
  for(let i=0;i<3;i++){
-  if(i>=live-1)abChain(i,t,0)
-  else if(breaking&&i===n-2&&run<1.4)abChain(i,t,(run-.73)*1.55)
+  if(i>=live-1)abChain(i,t,0,b,cinema)
+  else if(breaking&&i===n-2&&run<1.4)abChain(i,t,(run-.73)*1.55,b,cinema)
  }
  seraphRegalia(t,live,b)
  if(breaking&&run>.68&&run<1.42){
@@ -6439,21 +6470,25 @@ function seraphOverlay(s,b){
  if(!b.interlude){
   box(105,3,270,28,'#190e28f5');box(105,3,270,1,'#f3b761')
   label('세라피온',135,14,cream,9)
-  label(b.hp+' / '+b.maxHp,240,14,'#fff8ed',8)
+  const left=Math.max(0,sealSeconds*(5-n)-b.clock)
+  label('생존  '+left.toFixed(1)+'초',240,14,'#fff8ed',8)
   label(n+'페이즈 · '+(n===4?'해방':'봉인 '+(4-n)),332,14,abyssColors[n],8.5)
-  box(113,19,254,6,'#553455');box(113,19,254*b.hp/b.maxHp,6,abyssColors[n])
+  box(113,19,254,6,'#553455');box(113,19,254*left/(4*sealSeconds),6,abyssColors[n])
   for(let i=1;i<4;i++){box(112+63.5*i,18,2,8,'#301432');abGem(113+63.5*i,27,2,2,gold)}
-  const line=b.pause?'루멘의 시간 정지':b.lastMove<0?seraphPhases[n][0]:castNames[b.lastMove]
+  const line=b.lastMove<0?seraphPhases[n][0]:castNames[b.lastMove]
   box(188,31,104,13,'#190e28ee');label(line,240,40,b.pause?'#7afff6':cream,8)
-  if(b.pause){
-   box(0,0,480,270,'#42d9ff14')
-   drawKeeper(42,70,s.time,0,false,'idle')
-   bubble({x:42},'지금이야. 내가 붙잡을게!',39,false,false)
+  if(n===1&&b.clock<3.6){
+   drawKeeper(44,74,s.time,0,false,'idle')
+   bubble({x:44},'내 힘을 줄게. E로 순간이동해!',39,false,false)
   }
+  const wait=Math.max(0,(s.p.blinkReady||0)-s.time)
+  if(el('blinkLabel'))el('blinkLabel').textContent=wait?'재사용 '+wait.toFixed(1)+'초':'순간이동 [E]'
+  const blackout=(s.p.blackUntil||0)-s.time
+  if(blackout>0){g.save();g.globalAlpha=Math.min(1,blackout/.065);box(0,0,480,270,'black');g.restore();return}
   // Between attacks, keep the tail pointed at the moving mask, above the playable floor.
   const quips=['시간은 네 편이 아니다.','날개가 눈을 떴다.','네가 피한 순간도 돌아온다.','이제 나를 묶을 시간은 없다.']
   const local=(b.clock-4.5)%11
-  if(b.hp&&!b.pause&&local>=0&&local<2.05&&s.mode==='play'){
+  if(b.hp&&local>=0&&local<2.05&&s.mode==='play'){
    const words=quips[n-1]
    bubble(b,words,Math.min(67,b.y-55),false,n===4,1+Math.floor(local*14))
   }
@@ -6508,7 +6543,7 @@ function seraphOverlay(s,b){
   box(123,219,234,37,'#170e24ed');box(123,219,234,1,gold)
   for(let x of [123,357])abGem(x,219,3,4,gold)
   label(title,240,235,abyssColors[n],11.2)
-  label(first?'빛탄을 가슴의 모래시계에 맞히세요':(n===4?'봉인 완전 해제':'봉인 '+(4-n)+'개 남음')+'   ·   빛의 물약 +1',240,249,'#aafbf7',8)
+  label(first?'60초 생존 · 루멘의 순간이동 [E]':(n===4?'봉인 완전 해제':'봉인 '+(4-n)+'개 남음')+'   ·   빛의 물약 +1',240,249,'#aafbf7',8)
  }
  g.restore()
 }
@@ -6912,6 +6947,7 @@ function makeBank(){
  add('strike',[0,.81,587,587,.22,'bell'],[0,.33,156,49,.4],[.01,.14,973,350,.22,'air'])
  add('lightBolt',[0,.07,790,1390,.095],[.01,.04,520,160,.11])
  add('slip',[0,.078,1300,310,.14,'air'],[0,.05,970,520,.087,'tone'])
+ add('blink',[0,.155,1510,88,.18,'air'],[0,.18,279,46,.36,'reed'],[.045,.21,109,66,.24],[.133,.107,370,935,.12,'bell'])
  add('sting',[0,.055,680,93,.29,'reed'])
  add('windup',[0,.58,317,951,.18,'bell'],[.025,.65,475,1426,.08])
  add('ray',[0,.4,1220,97,.32,'reed'],[0,.48,2100,260,.34,'air'],[.05,.36,216,63,.31])
@@ -7370,6 +7406,8 @@ chatDock.innerHTML=`
    <div class="adminFarm"><label>시각 <input id="adminTime" type="time" value="09:00"></label><button data-action="clock">시간 변경</button></div>
    <div class="adminFarm"><label>계절 <select id="adminSeason"><option value="0">봄</option><option value="1">여름</option><option value="2">가을</option><option value="3">겨울</option></select></label><button data-action="season">계절 변경</button></div>
    <div class="adminFarm"><label>호칭 <select id="adminHonor">${honorList.map(([name],i)=>'<option value="'+i+'">'+name+'</option>').join('')}<option value="all">전체 31종</option></select></label><button data-action="honor">호칭 지급</button></div>
+   <div class="adminFarm"><label>보스 <select id="adminBoss">${bosses.map(([name],i)=>'<option value="'+i+'">'+name+'</option>').join('')}</select></label></div>
+   <div class="adminFarm"><label>기록 <select id="adminClear"><option value="0">승리 기록 없음</option><option value="1">승리한 적 있음</option></select></label><button type="button" data-action="bossRecord">적용</button></div>
    <div class="adminFarm grantMaterials"><label>재료 <select id="adminMat"><option value="all">전체 8종</option><option value="wood">목재</option>${relics.map(([,name],i)=>'<option value="'+i+'">'+name+'</option>').join('')}</select></label></div>
    <div class="adminFarm"><label>수량 <input id="adminMatCount" type="number" min="1" max="999999" value="30" inputmode="numeric"></label><button data-action="materials">재료 지급</button></div>
   </div>
@@ -7395,6 +7433,10 @@ function pinPrompt(open){
  chatInput.setAttribute('aria-label',chatInput.placeholder)
  if(open){systemChat('password?');chatInput.focus({preventScroll:true})}
 }
+function refreshBossRecord(){
+ if(!roomActive())el('adminClear').value=bossWins(s,Number(el('adminBoss').value))?'1':'0'
+}
+chatDock.querySelector('#adminBoss').onchange=refreshBossRecord
 function panelReply(boost,message){
  if(!boost){
   if(waitingPin){pinPrompt(true);systemChat(message+' password?')}
@@ -7407,7 +7449,7 @@ function panelReply(boost,message){
  }
  boostState=boost
  if(waitingPin){pinPrompt(false);field.focus({preventScroll:true})}
- panelBox.hidden=false
+ panelBox.hidden=false;refreshBossRecord()
  const btn=el('adminImmune')
  btn.setAttribute('aria-pressed',String(boost.immune))
  btn.textContent=boost.immune?'무적 켜짐':'무적 모드'
@@ -7434,6 +7476,16 @@ async function unlockPanel(line){
 panelBox.onclick=e=>{
  const action=e.target.closest('button')?.dataset.action
  if(!boostState||!action)return
+ if(action==='bossRecord'){
+  if(roomActive())return
+  const result=setBossClear(s,Number(el('adminBoss').value),el('adminClear').value==='1')
+  panelReply(boostState,result)
+  saveGame()
+  if(farmUI){if(farmUI.page==='loot')farmPage('loot',0,true);farmRefresh()}
+  else render()
+  chatPanel.scrollTop=Math.max(0,systemLine.offsetTop-38)
+  return
+ }
  const ctrl={cash:'adminCash',clock:'adminTime',season:'adminSeason',honor:'adminHonor',materials:'adminMat'}[action]
  if(ctrl){
   if(roomActive())return
@@ -7461,7 +7513,7 @@ function showChat(open){
  chatToggle.setAttribute('aria-expanded',String(open))
  chatUnread=0
  chatToggle.textContent='채팅'
- if(open){printChat();chatInput.focus({preventScroll:true})}
+ if(open){if(boostState)refreshBossRecord();printChat();chatInput.focus({preventScroll:true})}
  else{
   if(waitingPin){challenge++;pinPrompt(false)}
   systemChat()
@@ -8304,6 +8356,8 @@ function render(){
  if(el(id+'text').textContent!==str)el(id+'text').textContent=str}
  const locked=keeper&&(sunCut(s)||!!openingKeeper(s)||!s.p.vials||!s.p.hp||s.p.hp>=hpMax(s))
  let key=[m,s.bossIndex,keeper?.phase,keeper?.sun?.stage,s.p.vials,keeper?.guard,locked,!!s.job,s.verdict,...s.ranks,s.level,s.gear,s.slot,...s.load,...s.bag,s.cash].join()
+ const emoteButton=document.querySelector('button[onclick="emotes()"]')
+ if(emoteButton)emoteButton.hidden=!!keeper?.seraph
  if(key===prev){if(m==='forge')drawForge();return}
  prev=key
  document.querySelectorAll(".townOnly").forEach(b=>b.hidden=m!=="town"||!!net)
@@ -8315,7 +8369,9 @@ function render(){
   const title='빛의 물약 × '+s.p.vials
   el('slots').innerHTML='<button class="on">✧ 빛탄 × ∞　·　길게 눌러 연사<small>'+(keeper.breath?'빛탄 한 발에 의지 −1':keeper.guard?'부하가 잠들면 한 발 더 맞히세요':'회피 300회마다 땀방울 1개')+'</small></button><button id="drink" '+(locked?'disabled':'')+'><span class="vial"></span> '+title+' [R]<small>체력 +40 · KR −10 · 즉시 재사용</small></button>'
   if(keeper.seraph){
-   el('slots').firstElementChild.querySelector('small').textContent='가슴의 모래시계를 조준하세요 · 피해 4'
+   const blink=el('slots').firstElementChild
+   blink.innerHTML='<span id="blinkLabel">순간이동 [E]</span><small>바라보는 방향으로 이동 · 1.5초</small>'
+   blink.onclick=()=>{if(s.mode==='play')keys.blink=true}
    el('drink').querySelector('small').textContent='체력 +40 · KR −10 · 즉시 재사용'
   }
   if(keeper.breath&&keeper.phase===3)el('slots').firstElementChild.textContent='빛탄을 빼앗겼습니다 · 루멘의 의지가 소진될 때까지 버티세요'
@@ -8350,9 +8406,9 @@ function render(){
  }
  if(keeper?.seraph){
   if(m!=='pause'){
-   title=m==='win'?'세라피온 격파':'시간이 멈췄습니다'
+   title=m==='win'?'세라피온 생존 성공':'시간이 멈췄습니다'
    close='포털 앞으로'
-   body='<p>'+keeper.phase+'페이즈 · '+Math.floor(s.time)+'초 · '+(m==='win'?(s.preview?'체험 완료':'보상 300 코인'):'남은 체력 '+keeper.hp+' / '+keeper.maxHp)+'</p><button onclick="returnDoor(true)">다시 도전</button>'
+   body='<p>'+keeper.phase+'페이즈 · '+Math.floor(s.time)+'초 · '+(m==='win'?(s.preview?'체험 완료':'보상 300 코인'):'남은 시간 '+Math.ceil(sealSeconds*(5-keeper.phase)-keeper.clock)+'초')+'</p><button onclick="returnDoor(true)">다시 도전</button>'
   }else body='<button onclick="returnDoor(false)">전투 포기 · 포털 앞으로</button>'
  }
  if(m==='win'&&s.raidLoot)body+='<p class="dropNote">'+s.raidLoot+'</p>'+(net?'':'<button onclick="resume();openEstate()">집에서 확인</button>')
@@ -8453,6 +8509,7 @@ const movement=['w','a','s','d']
 window.addEventListener('keydown',e=>{
  if(dialog.open||e.target.id==='chatInput'||e.target.id==='firstName')return
  if(e.metaKey||e.ctrlKey||e.altKey)return
+ if(e.code==='KeyE'&&s.mode==='play'&&s.rule===4&&s.bossIndex===6){e.preventDefault();if(!e.repeat)keys.blink=true;return}
  if(['KeyQ','KeyF','KeyG'].includes(e.code)&&!e.repeat){cast(['KeyQ','KeyF','KeyG'].indexOf(e.code));return}
  if(e.code==='KeyE'&&!e.repeat){e.preventDefault();emotes();return}
  if(e.target===el('volume')&&e.key.startsWith('Arrow'))return
@@ -8573,6 +8630,7 @@ requestAnimationFrame(loop)
  node.addEventListener('pointerdown',e=>{
  if(e.pointerType==='mouse'&&node===field||!active())return
  e.preventDefault()
+ if(node===el('shoot')&&s.rule===4&&s.bossIndex===6){keys.blink=true;return}
  if(s.mode==='town'&&node===field){field.onmousedown(e);return}
  if(s.mode==='town'&&node===el('shoot'))return
  for(const [id,h] of held)if((node===el('walk'))===(h.node===el('walk')))release(id)
@@ -8593,7 +8651,7 @@ requestAnimationFrame(loop)
  if(h.node===el('shoot'))update(h)
  }
  const play=s.mode==='play'
- const caption=lastStand(s)?'봉인':keeperRaid(s)?'빛탄':'투척'
+ const caption=s.rule===4&&s.bossIndex===6?'순간이동':lastStand(s)?'봉인':keeperRaid(s)?'빛탄':'투척'
  if(el('shoot').firstElementChild.textContent!==caption)el('shoot').firstElementChild.textContent=caption
  el('rightPad').hidden=!play
  el('snack').hidden=!play||s.rule===3
