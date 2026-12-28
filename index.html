@@ -160,6 +160,28 @@ main:not(.opening){width:min(96vw,109vh,1350px)}
 #chaosControls button[data-event="21"],#chaosControls button[data-event="22"]{background:#693c99}
 #chaosControls .adminFarm{margin-top:6px}
 #chaosControls select{width:60px}
+#adminOpen{background:#502855;color:#ffda8e;margin-right:4px}
+#adminCenter{position:fixed;inset:0;margin:auto;width:min(480px,94vw);max-width:94vw;max-height:92dvh;padding:12px;border:2px solid #eeb561;border-radius:10px;font-size:14px;overflow:auto;overscroll-behavior:contain;background:linear-gradient(#422842,#24182c);color:#ffedc8}
+#adminCenter [hidden]{display:none!important}
+#adminCenter header,#adminCenter nav,#adminCenter .options,#adminCenter .announce{display:flex;align-items:center;justify-content:space-between;gap:6px;margin:0 0 8px}
+#adminCenter header{position:static;color:#ffda84;font-size:17px;height:auto;background:none}
+#adminCenter button{margin:0;padding:7px 4px;font-size:13px;min-width:0}
+#adminCenter #adminClose{width:32px}
+#adminCenter nav button{transition:none;flex:1;background:#362338;color:#ffedcd}
+#adminCenter nav button[aria-pressed=true]{background:#ffcf79;color:#3e1d36}
+#adminCenter #chaosControls{padding:8px}
+#adminCenter .options label{flex:1;text-align:left;min-width:0}
+#adminCenter .options label:first-child{flex:1.65}
+#adminCenter .options select,#adminCenter .options input{display:block;width:100%;margin-top:4px;height:30px;background:#39233d;color:#fff3d4;accent-color:#f3c161}
+#adminCenter .eventList{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:8px 0}
+#adminCenter #chaosControls button{width:auto}
+#adminCenter #chaosControls button[data-event="-3"]{grid-column:1/-1;background:#216055}
+#adminCenter #chaosControls button[data-event="-1"]{width:100%}
+#adminCenter .announce input{min-width:0;flex:1}
+#adminCenter .announce button{min-width:52px}
+#adminResult{display:block;color:#aefadf;margin-top:6px}
+#adminResult:empty{display:none}
+@media(max-height:450px){#adminCenter{padding:6px;font-size:12px}#adminCenter button{padding:4px 2px}#adminCenter .eventList{grid-template-columns:repeat(4,1fr)}}
 </style><style>#netToast{position:fixed;z-index:12;top:5%;left:50%;transform:translateX(-50%);width:max-content;max-width:93vw;background:#231a2cf5;border:2px solid #ffd385;border-radius:9px;padding:9px 15px;font-size:14px;text-align:center;pointer-events:none;color:#fff2c7}
 #multiTitle{display:none}
 .opening #multiTitle{display:flex;position:absolute;gap:6px;top:3%;right:2%;font-size:clamp(11px,1.2vw,16px)}
@@ -2016,10 +2038,28 @@ const chaosNames=['개기일식','운석 폭격','대홍수','시간 정지','�
 function chaosStart(w,m){
  if(m.id===-1){chaosClear(w);return '이벤트 전체 해제'}
  if(!['play','town'].includes(w.mode))return '창을 닫고 다시 시도하세요.'
- if(!Number.isInteger(m.id)||!chaosNames[m.id]||![10,30,60,120].includes(m.duration)||![1,2,3,4,5].includes(m.power))return '설정을 확인하세요.'
+ if(!Number.isInteger(m.id)||(m.id!==-3&&!chaosNames[m.id])||![10,30,60,120].includes(m.duration)||![1,2,3,4,5].includes(m.power))return '설정을 확인하세요.'
  const id=m.id,target=m.target
  if(target!==-1&&!w.actors.some(a=>a.id===target&&!a.boss&&!a.gone))return '대상을 다시 선택하세요.'
  const c=w.chaos??={list:[],objects:[]}
+ if(id===-3||id>=15&&id<=20){
+  const weapon=q=>q.id>=15&&q.id<=20
+  c.list=c.list.filter(q=>{
+   if(!weapon(q))return true
+   if(target===-1||target===q.target)return false
+   if(q.target===-1&&!q.skip?.includes(target))(q.skip??=[]).push(target)
+   return true
+  })
+  const owner=target===-1?'전체':(w.actors.find(a=>a.id===target)?.name||'#'+target)
+  for(const a of w.actors)if(target===-1||a.id===target){delete a.gunAt;delete a.cast;delete a.weapon}
+  if(id===-3){
+   if(!c.list.length)chaosClear(w)
+   return owner+' · 무기 회수'
+  }
+  c.list.push({id,target,p:m.power,start:w.time,end:w.time+m.duration,next:0})
+  w.sound?.('upgrade')
+  return owner+' · '+chaosNames[id]+' 지급 ('+m.duration+'초)'
+ }
  const group=n=>n>=15&&n<=20?15:[7,8,9].includes(n)?7:[21,22,23,24].includes(n)?21:n
  const keep=q=>group(q.id)!==group(id)
  c.list=c.list.filter(keep);c.objects=c.objects.filter(keep)
@@ -2063,6 +2103,7 @@ function chaosTick(w,dt){
   if(a.erased<=t)delete a.erased
   if(!a.hp)continue
   for(const e of c.list){
+   if(e.skip?.includes(a.id))continue
    if(e.id===3?a.id===0:a.boss||e.target!==-1&&e.target!==a.id)continue
    a.mods[e.id]=e.p
   }
@@ -7710,9 +7751,15 @@ function panelReply(boost,message){
   message='DEVELOPER 호칭 획득 · 장착 완료'
   saveGame()
  }
+ const opening=waitingPin||!boostState
  boostState=boost
  if(waitingPin){pinPrompt(false);field.focus({preventScroll:true})}
- panelBox.hidden=false;refreshBossRecord()
+ if(window.adminUI){
+  adminUI.launch.hidden=false
+  if(opening)adminUI.open()
+  adminUI.result.textContent=message||''
+ }else panelBox.hidden=false
+ refreshBossRecord()
  const btn=el('adminImmune')
  btn.setAttribute('aria-pressed',String(boost.immune))
  btn.textContent=boost.immune?'무적 켜짐':'무적 모드'
@@ -7785,6 +7832,7 @@ function showChat(open){
  }
 }
 function resetChat(){
+ if(window.adminUI){adminUI.modal.close();adminUI.launch.hidden=true}
  boostState=null;panelBox.hidden=true;challenge++
  if(s.p?.boost)delete s.p.boost
  roomChat=[]
@@ -7812,7 +7860,7 @@ chatDock.querySelector('#chatForm').onsubmit=e=>{
  if(!line)return
  chatInput.value=''
  if(line==='//admin'){
-  if(boostState){panelReply(boostState);field.focus({preventScroll:true})}
+  if(boostState){if(window.adminUI)adminUI.open();else panelReply(boostState)}
   else pinPrompt(true)
   return
  }
@@ -7829,8 +7877,9 @@ chatDock.querySelector('#chatForm').onsubmit=e=>{
 }
 chatDock.addEventListener('focusin',()=>{keys={};if(typeof farmUI!=='undefined'&&farmUI)farmUI.keys={}})
 window.addEventListener('keydown',e=>{
+ if(window.adminUI?.modal.open&&!panelBox.contains(e.target)){e.stopImmediatePropagation();if(e.key==='Enter'&&e.target.id==='chaosText')el('chaosControls').querySelector('[data-event="-2"]').click();return}
  if(panelBox.contains(e.target)){
-  if(e.key==='Enter'&&e.target.matches('input')){e.preventDefault();e.target.closest('div').querySelector('button').click()}
+  if(e.key==='Enter'&&e.target.matches('input')){e.preventDefault();e.target.closest('div').querySelector('button')?.click()}
   e.stopImmediatePropagation();return
  }
  if(e.isComposing||e.metaKey||e.ctrlKey||e.altKey||e.repeat||dialog.open)return
@@ -8260,10 +8309,11 @@ function readRoom(m){
  if(m.t==='plaza'){plazaState(m);return}
  if(m.t==='bulletin'){chaosNotice(m.text);return}
  if(m.t==='panel'){panelReply(m.boost,m.message);return}
- if(m.t==='notice'){toast(m.message);return}
+ if(m.t==='notice'){if(window.adminUI?.modal.open)adminUI.result.textContent=m.message;else toast(m.message);return}
  if(m.t==='chat'){remoteChat(m.name,m.text);return}
  if(m.t==='roster'){
   net.people=m.people
+  if(window.adminUI?.modal.open)adminUI.refresh()
   el('roomInfo').textContent=(net.id?'방 ':'♛ ')+net.code+' · '+m.people.length+'/8'
   net.visitors=m.people.filter(a=>a.uid!==net.id).map(d=>{
    const a=net.visitors.find(a=>a.uid===d.uid)||actor(d.uid,d.x,d.y)
@@ -8283,6 +8333,7 @@ function readRoom(m){
   return
  }
  if(m.t==='start'){
+  window.adminUI?.modal.close()
   if(s.job)advanceForge(s,5)
   if(dialog.open)dialog.close()
   if(document.activeElement===chatInput)field.focus({preventScroll:true})
@@ -8308,6 +8359,7 @@ function readRoom(m){
  for(const [n,gain] of m.events)s.sound(n,gain)
  if(net.first){net.first=false;render();if(!keeperRaid(s))toast(modes[s.rule]+' · '+(s.rule===1||s.rule>=5?(p.team?'빨강 팀':'파랑 팀')+' · ':'')+'아군 사격 '+(net.ff?'켬':'끔'))}
  if(m.result){
+  window.adminUI?.modal.close()
   net.playing=false;net.smooth=null;s.mode=m.result;keys={}
   if(m.result==='win'&&s.rule===4)awardEstate(s)
   if(m.result==='win'&&s.rule===4&&s.bossIndex===5)s.breathClear=true
@@ -10091,36 +10143,76 @@ window.addEventListener('blur',()=>{if(farmUI)farmUI.keys={}})
  document.body.append(node);setTimeout(()=>node.remove(),5200)
 }
 function installChaos(){
- const root=document.createElement('section')
+ const modal=document.createElement('dialog')
+ modal.id='adminCenter'
+ modal.setAttribute('aria-labelledby','adminTitle')
+ modal.innerHTML=`<header><b id="adminTitle">◆ 애드민 패널</b><button id="adminClose" aria-label="닫기">✕</button></header>
+ <nav>${['기본','세계','플레이어','무기','이벤트'].map((v,i)=>'<button data-page="'+i+'">'+v+'</button>').join('')}</nav>
+ <div id="adminPages"></div><output id="adminResult" aria-live="polite"></output>`
+ document.body.append(modal)
+ const launch=document.createElement('button')
+ launch.textContent='애드민 패널';launch.id='adminOpen';launch.hidden=true
+ chatToggle.before(launch)
+ el('adminPages').append(panelBox)
+ const root=document.createElement('div')
  root.id='chaosControls'
- root.innerHTML=`<details><summary>⚡ 애드민 어뷰즈 · 전체 지역</summary>
- <div class="adminFarm"><label>대상<select id="chaosWho"></select></label>
- <label>초<select id="chaosTime"><option>10</option><option selected>30</option><option>60</option><option>120</option></select></label></div>
- <div class="adminFarm"><label>강도<input type="range" min="1" max="5" value="4" id="chaosPower"><output>80%</output></label></div>
- <small>멀티는 인증한 방장 전용 · 마을과 포털방 동시 적용 · 무기 장착 중 Shift+클릭으로 이동</small>
- ${chaosNames.map((n,i)=>([0,7,15,21].includes(i)?'<strong>'+({0:'세계 조작',7:'플레이어',15:'전용 무기',21:'특별 이벤트'})[i]+'</strong>':'')+'<button data-event="'+i+'">'+n+'</button>').join('')}
- <div class="adminFarm"><input id="chaosText" placeholder="전체 공지" maxlength="65"><button data-event="-2">공지</button></div>
- <button data-event="-1">■ 모든 효과 해제</button></details>`
- panelBox.prepend(root)
- const who=el('chaosWho')
+ root.innerHTML=`<div class="options"><label>대상<select id="chaosWho"></select></label>
+ <label>시간<select id="chaosTime">${[10,30,60,120].map(n=>'<option value="'+n+'" '+(n===30?'selected':'')+'>'+n+'초</option>').join('')}</select></label>
+ <label>강도 <output>80%</output><input type="range" min="1" max="5" value="4" id="chaosPower"></label></div>
+ <small id="chaosHint"></small><div class="eventList">${chaosNames.map((n,i)=>'<button data-event="'+i+'">'+n+'</button>').join('')}<button data-event="-3">선택 대상 무기 회수</button></div>
+ <div class="announce"><input id="chaosText" placeholder="전체 공지" maxlength="65"><button data-event="-2">공지</button></div>
+ <button data-event="-1">모든 효과 해제</button>`
+ el('adminPages').append(root)
+ const who=el('chaosWho'),result=el('adminResult')
+ let page=0
  function refresh(){
   const old=who.value
-  who.replaceChildren(new Option('전체',-1))
   const people=net&&!net.playing?net.people.map(p=>({...p,id:p.uid})):s.actors
-  for(const a of people)if(!a.boss&&!a.gone)who.add(new Option(a.name||(a===s.p?'나':'봇 '+a.id),a.id))
-  if([...who.options].some(o=>o.value===old))who.value=old
+  who.replaceChildren(new Option('전체',-1))
+  for(const a of people)if(!a.boss&&!a.gone&&(!(page===3&&net&&net.playing)||a.human)){
+   const self=net&&!net.playing?a.uid===net.id:a===s.p
+   who.add(new Option((a.name||(self?'나':'봇 '+a.id))+(self&&a.name?' (나)':'')+' #'+a.id,a.id))
+  }
+  if(old!=='')who.value=old
+  if(who.selectedIndex<0)who.selectedIndex=-1
  }
- root.querySelector('details').ontoggle=refresh
+ function select(i){
+  page=i
+  panelBox.hidden=!!i;root.hidden=!i
+  for(const b of modal.querySelectorAll('[data-page]'))b.setAttribute('aria-pressed',String(+b.dataset.page===i))
+  for(const b of root.querySelectorAll('.eventList button')){
+   const j=+b.dataset.event
+   b.hidden=j===-3?i!==3:j<[0,0,7,15,21][i]||j>=[0,7,15,21,28][i]
+  }
+  root.querySelector('.announce').hidden=i!==4
+  el('chaosHint').textContent=i===3?'대상을 고르고 무기를 누르면 즉시 지급됩니다. 기존 무기는 교체됩니다.':'마을 · 포털방 · 전투에서 사용 가능'
+  refresh()
+ }
+ modal.querySelector('nav').onclick=e=>{if(e.target.dataset.page!=null)select(+e.target.dataset.page)}
+ function open(){
+  if(!boostState)return
+  showChat(false);keys={};result.textContent=''
+  for(const b of modal.querySelectorAll('[data-page]'))b.disabled=!!net?.id&&+b.dataset.page!==0
+  select(net?.id?0:page);refreshBossRecord()
+  if(!modal.open)modal.showModal()
+ }
+ launch.onclick=open
+ el('adminClose').onclick=()=>modal.close()
+ modal.onclose=()=>{keys={};if(!dialog.open)field.focus({preventScroll:true})}
+ modal.onclick=e=>{if(e.target===modal&&e.target.getBoundingClientRect().top>e.clientY)modal.close()}
+
+ window.adminUI={open,refresh,modal,launch,result}
  who.onpointerdown=refresh
  el('chaosPower').oninput=e=>root.querySelector('output').textContent=e.target.value*20+'%'
  root.onclick=e=>{
   if(!boostState||!e.target.dataset.event)return
-  const m={t:'chaos',round:net?.round,id:+e.target.dataset.event,target:+who.value,duration:+el('chaosTime').value,power:+el('chaosPower').value,text:el('chaosText').value.trim()}
+  const id=+e.target.dataset.event
+  if(who.selectedIndex<0&&id!==-1&&id!==-2){result.textContent='대상을 다시 선택하세요.';return}
+  const m={t:'chaos',round:net?.round,id,target:+who.value,duration:+el('chaosTime').value,power:+el('chaosPower').value,text:el('chaosText').value.trim()}
   if(net)sendRoom(m)
-  else if(m.id===-2){if(m.text)chaosNotice(m.text)}
-  else systemChat(chaosStart(s,m))
-  if(m.id===-2)el('chaosText').value=''
-  field.focus({preventScroll:true})
+  else if(id===-2){if(m.text){chaosNotice(m.text);result.textContent='공지를 표시했습니다.'}}
+  else result.textContent=chaosStart(s,m)
+  if(id===-2)el('chaosText').value=''
  }
 }
 installChaos()
